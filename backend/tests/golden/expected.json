@@ -1,0 +1,56 @@
+{
+  "annual_return": -0.0755724481,
+  "annual_volatility": 0.1466939654,
+  "comparison": {
+    "sentence": "Based on past data, the model portfolio is more risky than the current one. It scores worse on volatility, bad-case (10th percentile) return, largest past fall and diversification. This is analysis, not investment advice.",
+    "verdict": "more risky"
+  },
+  "diversification": {
+    "avg_correlation": 0.294764,
+    "concentration": 93.0,
+    "correlation": 35.2618,
+    "diversification_ratio": 1.403191,
+    "effective_holdings": 2.6316,
+    "volatility": 28.7339
+  },
+  "max_drawdown": 0.2493841362,
+  "simulation_12m": {
+    "block_days": 20,
+    "history_end": "2025-11-14",
+    "history_start": "2023-01-03",
+    "horizon_months": 12,
+    "mean": -0.0650995264,
+    "method": "block_bootstrap",
+    "p10": -0.2213591835,
+    "p50": -0.0743290125,
+    "p90": 0.1041291995,
+    "seed": 20261209,
+    "simulations": 5000
+  },
+  "simulation_1m": {
+    "block_days": 20,
+    "history_end": "2025-11-14",
+    "history_start": "2023-01-03",
+    "horizon_months": 1,
+    "mean": -0.0055359077,
+    "method": "block_bootstrap",
+    "p10": -0.0569605679,
+    "p50": -0.0042567751,
+    "p90": 0.0446080484,
+    "seed": 20261209,
+    "simulations": 5000
+  },
+  "simulation_60m": {
+    "block_days": 20,
+    "history_end": "2025-11-14",
+    "history_start": "2023-01-03",
+    "horizon_months": 60,
+    "mean": -0.2799509348,
+    "method": "block_bootstrap",
+    "p10": -0.5417940668,
+    "p50": -0.3106543995,
+    "p90": 0.0159040683,
+    "seed": 20261209,
+    "simulations": 5000
+  }
+}
