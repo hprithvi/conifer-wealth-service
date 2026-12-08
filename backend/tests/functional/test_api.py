@@ -1,10 +1,33 @@
+import time
+
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
+from conifer.api.auth import TokenVerifier, get_verifier
 from conifer.api.main import app
 
-client = TestClient(app)
+ISSUER = "https://example.supabase.co/auth/v1"
+KEY = ec.generate_private_key(ec.SECP256R1())
+app.dependency_overrides[get_verifier] = lambda: TokenVerifier(ISSUER, lambda _t: KEY.public_key())
+TOKEN = jwt.encode({"sub": "user-1", "aud": "authenticated", "iss": ISSUER, "exp": int(time.time()) + 3600},
+                   KEY, algorithm="ES256")
+
+client = TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"})
+anonymous = TestClient(app)
 pytestmark = pytest.mark.functional
+
+
+def test_protected_routes_need_a_token(prices, weights):
+    assert anonymous.post("/v1/analyze", json=_payload(prices, weights)).status_code == 401
+    assert anonymous.post("/v1/compare", json={}).status_code == 401
+
+
+def test_bad_token_rejected(prices, weights):
+    r = anonymous.post("/v1/analyze", json=_payload(prices, weights),
+                       headers={"Authorization": "Bearer not-a-jwt"})
+    assert r.status_code == 401
 
 
 def _payload(prices, weights, **extra):

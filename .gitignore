@@ -29,6 +29,7 @@ build/
 # --- Node / frontend ---
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 .vite/
 
 # --- User data: CAS statements and exports must never be committed ---
@@ -40,3 +41,4 @@ exports/
 .DS_Store
 .idea/
 .vscode/
+*.tsbuildinfo

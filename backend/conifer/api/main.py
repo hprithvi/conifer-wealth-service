@@ -1,7 +1,7 @@
 """HTTP API.
 
-This first slice exposes the analysis engine over prices supplied in the request. Login, saved
-portfolios and data fetching are added in later slices behind the same routes.
+This first slice exposes the analysis engine over prices supplied in the request. Every /v1 route
+requires a valid Supabase access token. Saved portfolios and data fetching come in later slices.
 """
 
 from __future__ import annotations
@@ -9,10 +9,11 @@ from __future__ import annotations
 import math
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from conifer import __version__
+from conifer.api.auth import CurrentUser, require_user
 from conifer.engine import compare as cmp
 from conifer.engine import metrics
 from conifer.engine.diversification import score_portfolio
@@ -46,7 +47,7 @@ def health() -> dict:
 
 
 @app.post("/v1/analyze")
-def analyze(req: AnalyzeRequest) -> dict:
+def analyze(req: AnalyzeRequest, user: CurrentUser = Depends(require_user)) -> dict:  # noqa: B008
     missing = set(req.weights) - set(req.prices)
     if missing:
         raise HTTPException(422, f"no prices for: {sorted(missing)}")
@@ -91,7 +92,7 @@ class CompareRequest(BaseModel):
 
 
 @app.post("/v1/compare")
-def compare(req: CompareRequest) -> dict:
+def compare(req: CompareRequest, user: CurrentUser = Depends(require_user)) -> dict:  # noqa: B008
     result = cmp.compare(req.model, req.current, req.worst_case_only)
     return {"verdict": result.verdict.value, "worse_on": result.worse_on,
             "better_on": result.better_on, "sentence": result.sentence}

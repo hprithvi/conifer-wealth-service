@@ -41,7 +41,8 @@ backend/
     unit/        one module at a time
     functional/  end-to-end through the API
     golden/      locked expected outputs; any change in results fails
-frontend/        React app (next slice)
+frontend/        React + TypeScript app (Vite): home page, email-OTP login, consent, dashboard
+docs/            setup guides (auth-setup.md: Supabase email OTP)
 ```
 
 ## Running it locally
@@ -55,6 +56,18 @@ pytest                       # unit, functional and golden tests
 uvicorn conifer.api.main:app --reload
 ```
 
+Frontend, in a second terminal:
+
+```bash
+cd frontend
+npm install
+cp .env.example .env.local   # Supabase URL and anon key (both public by design)
+npm run dev                  # http://localhost:5173
+npm test
+```
+
+Login needs a Supabase project configured as described in `docs/auth-setup.md`.
+
 ## Quality and security rules
 
 - **No secrets in the repo.** Configuration comes from environment variables (see
@@ -66,9 +79,11 @@ uvicorn conifer.api.main:app --reload
   and explained in the pull request.
 - **Regression on every change.** CI runs the full suite, including golden tests, on every push
   and pull request. Coverage must stay above 90%.
-- **Vulnerability management.** Dependabot opens weekly update PRs; `pip-audit --strict` fails CI
-  on any known vulnerability; CodeQL scans weekly and on every PR.
-- **Credible open-source libraries only:** FastAPI, pandas, NumPy, rapidfuzz, httpx, casparser.
+- **Vulnerability management.** Dependabot opens weekly update PRs; `pip-audit --strict` and
+  `npm audit` fail CI on any known vulnerability; CodeQL scans Python and TypeScript weekly and on
+  every PR.
+- **Credible open-source libraries only:** FastAPI, pandas, NumPy, rapidfuzz, httpx, casparser,
+  PyJWT; React, React Router, Supabase JS, Vite, Vitest, Testing Library.
 - **Privacy by design.** CAS PDFs are never stored, analytics records behaviour only, and every
   database table is restricted to its owner by row-level security. See `SECURITY.md`.
 
