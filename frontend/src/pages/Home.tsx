@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 
 import { CasGuide } from "../components/CasGuide";
 import { HowItWorks } from "../components/HowItWorks";
+import { OutcomePaths } from "../components/OutcomePaths";
 import { WhatToExpect } from "../components/WhatToExpect";
 
 export function Home() {
@@ -26,15 +27,8 @@ export function Home() {
             <p className="hint">Analysis only, not investment advice. Your statement is read in memory and never stored.</p>
           </div>
           <figure className="hero-art" aria-hidden="true">
-            <svg viewBox="0 0 320 220">
-              <path d="M10 190 L310 40 L310 150 Z" className="band" />
-              <path d="M10 190 L310 96" className="mid" />
-              <circle cx="310" cy="96" r="5" className="dot" />
-              <text x="306" y="34" textAnchor="end">best 10%</text>
-              <text x="306" y="170" textAnchor="end">worst 10%</text>
-              <text x="296" y="90" textAnchor="end" className="strong">middle</text>
-            </svg>
-            <div className="score"><b>68</b><span>diversification score</span></div>
+            <OutcomePaths />
+            <figcaption className="hint">Each line is one possible 3-month path for a sample portfolio.</figcaption>
           </figure>
         </div>
       </section>

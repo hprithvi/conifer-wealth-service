@@ -1,48 +1,59 @@
 import type { ReactNode } from "react";
 
-/**
- * A tour of the report, one card per section. The drawings are illustrative placeholders:
- * when the sample report from the current Streamlit app arrives, set `image` on each section
- * to its screenshot (import it from src/assets/sample-report/) and the drawing is replaced.
- */
-interface Section { key: string; title: string; body: string; image?: string; art: ReactNode }
+import { OutcomePaths } from "./OutcomePaths";
+import { SCORES } from "./scores";
 
-const Bars = ({ v }: { v: number[] }) => (
-  <svg viewBox="0 0 120 60" aria-hidden="true">
-    {v.map((h, i) => <rect key={i} x={6 + i * 19} y={56 - h} width="13" height={h} rx="2" className={i === 0 ? "a" : "b"} />)}
-  </svg>
-);
+/**
+ * A tour of the report, built on the sample report from the current Streamlit app: four HDFC
+ * funds at 25% each. Figures marked "estimated" or "illustrative" are not in that report.
+ */
+interface Section { key: string; title: string; body: string; art: ReactNode }
+
+const SAMPLE_SCORES = { spread: 75, independence: 57, offset: 21 };
+const MIX = [["Gold", 25], ["Large cap", 25], ["Mid cap", 25], ["Small cap", 25]] as const;
 
 const SECTIONS: Section[] = [
   {
-    key: "scores", title: "Diversification scores",
-    body: "Three scores out of 100: how concentrated your money is, how much your holdings offset each other's swings, and how closely they move together.",
-    art: <div className="art-scores">{[["Spread", 72], ["Offset", 58], ["Overlap", 64]].map(([l, v]) => <div key={l}><b>{v}</b><span>{l}</span><i style={{ width: `${v}%` }} /></div>)}</div>,
+    key: "scores", title: "Three diversification scores",
+    body: "Each runs from 0 to 100, and higher is always better. See how to read them below.",
+    art: (
+      <div className="art-scores">
+        {SCORES.map((s) => (
+          <div key={s.key}><b>{SAMPLE_SCORES[s.key]}</b><span>{s.name}{s.key === "offset" ? " (estimated)" : ""}</span><i style={{ width: `${SAMPLE_SCORES[s.key]}%` }} /></div>
+        ))}
+      </div>
+    ),
   },
   {
-    key: "sectors", title: "Sector and category mix",
-    body: "Stocks by NSE industry and funds by category, with their weights, so you can see where your money really sits.",
-    art: <Bars v={[48, 34, 26, 18, 12, 8]} />,
+    key: "mix", title: "Category and sector mix",
+    body: "Funds by category and stocks by NSE industry, with their weights. This sample is evenly split across four categories.",
+    art: <div className="art-mix">{MIX.map(([l, v]) => <div key={l}><span>{l}</span><i style={{ width: `${v * 3}%` }} /><b>{v}%</b></div>)}</div>,
   },
   {
     key: "range", title: "Range of returns",
-    body: "Thousands of simulated paths from real history give a likely range: the bad case (worst 10%), the middle, and the good case (best 10%), for 1 month to 5 years.",
-    art: <svg viewBox="0 0 120 60" aria-hidden="true"><path d="M4 44 L116 6 L116 40 Z" className="band" /><path d="M4 44 L116 22" className="mid" /><text x="116" y="5" textAnchor="end">best 10%</text><text x="116" y="52" textAnchor="end">worst 10%</text></svg>,
+    body: "Each faint line is one possible path, re-sampled from real history. In 3 months the sample's worst 10% of paths end at −4.7% or lower, and the middle outcome is +3.8%.",
+    art: <OutcomePaths compact shown={45} />,
   },
   {
-    key: "sharpe", title: "Return for the risk taken",
-    body: "A projected Sharpe ratio: how much return the middle outcome offers above a risk-free rate, for each unit of risk.",
-    art: <div className="art-big"><b>0.84</b><span>projected Sharpe</span></div>,
+    key: "risk", title: "Risk in plain numbers",
+    body: "How much the portfolio swings in a year, its worst fall from a peak, and how much return it earned for each unit of risk.",
+    art: (
+      <div className="art-stats">
+        <div><b>13.4%</b><span>yearly swing</span></div>
+        <div><b>−22.9%</b><span>worst fall</span></div>
+        <div><b>1.16</b><span>Sharpe ratio</span></div>
+      </div>
+    ),
   },
   {
     key: "compare", title: "Current vs model, side by side",
-    body: "Put any two portfolios next to each other: scores, sector mix and the range of returns, line by line.",
-    art: <div className="art-vs"><div><span>Current</span><b>68</b></div><div className="m"><span>Model</span><b>81</b></div></div>,
+    body: "Put any two portfolios next to each other: scores, mix and range of returns, line by line. Illustrative figures.",
+    art: <div className="art-vs"><div><span>Current</span><b>57</b><span>Independence</span></div><div className="m"><span>Model</span><b>71</b><span>Independence</span></div></div>,
   },
   {
     key: "verdict", title: "More, less or equally risky",
-    body: "A plain-language verdict built from fixed rules on volatility, the worst 10% outcome, drawdown and diversification. Analysis only, not advice.",
-    art: <div className="art-verdict">The model is <b>less risky</b> than your current portfolio on 3 of 4 measures.</div>,
+    body: "A plain-language verdict from fixed rules on swing, worst 10% outcome, worst fall and diversification. Analysis only, not advice.",
+    art: <div className="art-verdict">The model is <b>less risky</b> than your current portfolio on 3 of 4 measures. <span className="hint">(illustrative)</span></div>,
   },
   {
     key: "pdf", title: "Download and save",
@@ -56,16 +67,30 @@ export function WhatToExpect() {
     <section aria-labelledby="expect-title" className="band expect" id="expect">
       <div className="inner">
         <h2 id="expect-title">What to expect in your report</h2>
-        <p className="hint">Illustrative figures. A real sample report replaces these drawings soon.</p>
+        <p className="hint">Sample portfolio from our current app: HDFC Gold ETF Fund of Fund, Large Cap, Mid Cap and Small Cap funds, 25% each.</p>
         <ol className="tour">
           {SECTIONS.map((s) => (
             <li key={s.key} className="tcard">
-              <div className="art">{s.image ? <img src={s.image} alt={`Sample report: ${s.title}`} /> : s.art}</div>
+              <div className="art">{s.art}</div>
               <h3>{s.title}</h3>
               <p>{s.body}</p>
             </li>
           ))}
         </ol>
+        <h3 className="scores-h" id="scores">How to read the scores</h3>
+        <dl className="score-defs">
+          {SCORES.map((s) => (
+            <div key={s.key}>
+              <dt>{s.name} <b>{SAMPLE_SCORES[s.key]}</b></dt>
+              <dd>
+                <p><strong>{s.question}</strong></p>
+                <p>{s.reading}</p>
+                <p className="hint">Think of it as: {s.analogy.charAt(0).toLowerCase() + s.analogy.slice(1)}</p>
+                <p className="formula">{s.formula}</p>
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </section>
   );
