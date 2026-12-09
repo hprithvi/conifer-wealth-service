@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "dev:demo": "vite --mode demo",
+    "build:demo": "tsc -b && vite build --mode demo"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

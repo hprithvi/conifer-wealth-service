@@ -11,7 +11,8 @@ describe("home page", () => {
     renderApp(fakeAuth());
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/diversified/i);
     expect(screen.getByRole("link", { name: /log in to get started/i })).toHaveAttribute("href", "/login");
-    expect(screen.getAllByRole("listitem").filter((li) => li.className === "step")).toHaveLength(5);
+    expect(screen.getAllByRole("listitem").filter((li) => li.classList.contains("step"))).toHaveLength(5);
+    expect(screen.getByRole("heading", { name: /what to expect/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /how to get your cas/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /send feedback/i })).toHaveAttribute(
       "href", expect.stringContaining("mailto:contact@coniferwealth.in"));
@@ -19,8 +20,9 @@ describe("home page", () => {
 
   it("switches CAS guide tabs and shows the right password hint", async () => {
     renderApp(fakeAuth());
-    await userEvent.click(await screen.findByRole("tab", { name: "NSDL" }));
-    expect(screen.getByText(/8-digit NSDL client ID/)).toBeInTheDocument();
+    expect(await screen.findByText(/the password you choose on the request form/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /NSDL \/ CDSL/ }));
+    expect(screen.getByText(/your PAN in capital letters/i)).toBeInTheDocument();
   });
 });
 

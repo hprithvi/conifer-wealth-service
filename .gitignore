@@ -42,3 +42,4 @@ exports/
 .idea/
 .vscode/
 *.tsbuildinfo
+frontend/dist-demo/

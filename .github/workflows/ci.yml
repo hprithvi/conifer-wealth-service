@@ -80,5 +80,9 @@ jobs:
         run: npm test
       - name: Production build
         run: npx vite build
+      - name: Production bundle contains no demo login
+        run: "! grep -rl 'demo-user' dist"
+      - name: Demo build
+        run: npx vite build --mode demo
       - name: npm audit (fails on any known vulnerability)
         run: npm audit --audit-level=low
