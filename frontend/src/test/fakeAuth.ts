@@ -19,6 +19,7 @@ export function fakeAuth(initial: AppUser | null = null) {
       return { error: null };
     }),
     getUser: vi.fn(async () => user),
+    getAccessToken: vi.fn(async () => (user ? "test-token" : null)),
     updateMetadata: vi.fn(async (data: Record<string, unknown>) => {
       if (user) user = { ...user, metadata: { ...user.metadata, ...data } };
       emit();

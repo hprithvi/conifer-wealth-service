@@ -119,3 +119,23 @@ describe("demo CAS service", () => {
     vi.useRealTimers();
   });
 });
+
+describe("confirm holdings: what the parser left out", () => {
+  it("lists skipped bonds and NPS, shows warnings, and offers suggestions for unclear lines", async () => {
+    const parsed = {
+      ...structuredClone(SAMPLE_CAS),
+      skipped: [{ kind: "bond" as const, count: 2, value: 200000 }, { kind: "nps" as const, count: 1, value: 75000 }],
+      warnings: ["Some values in this statement didn't add up when we read it. Please check them."],
+      unmatched: [{
+        id: "u9", raw: "ICICI PRU BLUECHIP", value: 5000, reason: "no_match" as const,
+        candidates: [{ name: "ICICI Prudential Large Cap Fund", kind: "mutual_fund" as const, variant: "Direct · Growth", group: "Large cap" }],
+      }],
+    };
+    await uploadAndConfirmPage({ parse: async () => parsed });
+    expect(await screen.findByText(/2 bonds/)).toBeInTheDocument();
+    expect(screen.getByText(/1 NPS account/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/didn't add up/);
+    await userEvent.click(screen.getByRole("button", { name: /ICICI Prudential Large Cap Fund \(Direct · Growth\)/ }));
+    expect(screen.getByLabelText("Include ICICI Prudential Large Cap Fund")).toBeChecked();
+  });
+});

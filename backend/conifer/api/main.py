@@ -1,15 +1,20 @@
 """HTTP API.
 
-This first slice exposes the analysis engine over prices supplied in the request. Every /v1 route
+Exposes the analysis engine over prices supplied in the request, and CAS upload. Every /v1 route
 requires a valid Supabase access token. Saved portfolios and data fetching come in later slices.
 """
 
 from __future__ import annotations
 
 import math
+import os
+from collections.abc import Callable
+from typing import Any
 
 import pandas as pd
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 from conifer import __version__
@@ -19,8 +24,26 @@ from conifer.engine import metrics
 from conifer.engine.diversification import score_portfolio
 from conifer.engine.quality import check_series
 from conifer.engine.simulation import portfolio_daily_returns, simulate
+from conifer.ingest.cas import MAX_CAS_BYTES, CasParseError, _default_reader, parse_cas
+from conifer.ingest.master import InstrumentMaster, get_master
 
 app = FastAPI(title="Conifer API", version=__version__)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in os.environ.get(
+        "CORS_ORIGINS", "http://localhost:5173,https://coniferwealth.in,https://www.coniferwealth.in"
+    ).split(",") if o.strip()],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+def get_cas_master() -> InstrumentMaster:
+    return get_master()
+
+
+def get_cas_reader() -> Callable[[bytes, str], Any]:
+    return _default_reader
 
 
 class AnalyzeRequest(BaseModel):
@@ -96,3 +119,25 @@ def compare(req: CompareRequest, user: CurrentUser = Depends(require_user)) -> d
     result = cmp.compare(req.model, req.current, req.worst_case_only)
     return {"verdict": result.verdict.value, "worse_on": result.worse_on,
             "better_on": result.better_on, "sentence": result.sentence}
+
+
+@app.post("/v1/cas")
+async def upload_cas(
+    response: Response,
+    file: UploadFile = File(...),  # noqa: B008
+    password: str = Form("", max_length=64),
+    user: CurrentUser = Depends(require_user),  # noqa: B008
+    master: InstrumentMaster = Depends(get_cas_master),  # noqa: B008
+    reader: Callable[[bytes, str], Any] = Depends(get_cas_reader),  # noqa: B008
+) -> dict:
+    """Read a CAS in memory and return holdings only. Nothing from the upload is stored or logged."""
+    response.headers["Cache-Control"] = "no-store"
+    data = await file.read(MAX_CAS_BYTES + 1)
+    try:
+        result = await run_in_threadpool(parse_cas, data, password, master, reader)
+    except CasParseError as exc:
+        raise HTTPException(422, {"error": exc.kind.value}) from None  # no chained detail in logs
+    finally:
+        del data
+        await file.close()
+    return result.to_dict()

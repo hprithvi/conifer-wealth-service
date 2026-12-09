@@ -3,6 +3,7 @@ export type AssetKind = "mutual_fund" | "stock" | "etf";
 
 export interface Holding {
   id: string;
+  isin?: string;
   name: string;
   kind: AssetKind;
   /** e.g. "Direct · Growth" for funds; empty for stocks. */
@@ -22,13 +23,24 @@ export interface UnmatchedLine {
   candidates: Omit<Holding, "value" | "included" | "id">[];
 }
 
+/** Lines we read but leave out of the analysis, such as bonds and NPS. */
+export interface SkippedGroup {
+  kind: "bond" | "nps" | "other";
+  count: number;
+  value: number;
+}
+
 export interface ParsedCas {
   holdings: Holding[];
   unmatched: UnmatchedLine[];
   statementDate: string;
+  source?: string;
+  skipped?: SkippedGroup[];
+  warnings?: string[];
 }
 
-export type CasErrorKind = "WRONG_PASSWORD" | "UNSUPPORTED" | "EMPTY" | "UNREADABLE" | "NOT_PDF" | "TOO_LARGE";
+export type CasErrorKind =
+  | "WRONG_PASSWORD" | "UNSUPPORTED" | "EMPTY" | "UNREADABLE" | "NOT_PDF" | "TOO_LARGE" | "SESSION" | "NETWORK";
 
 export class CasError extends Error {
   constructor(public kind: CasErrorKind) {
@@ -55,6 +67,8 @@ export const CAS_ERROR_TEXT: Record<CasErrorKind, { title: string; help: string 
   },
   NOT_PDF: { title: "Please choose a PDF file", help: "Your CAS arrives as a PDF attached to the email." },
   TOO_LARGE: { title: "This file is larger than 10 MB", help: "A CAS is usually well under 1 MB. Check you picked the right file." },
+  SESSION: { title: "Your session has ended", help: "Log in again, then upload the statement once more." },
+  NETWORK: { title: "We couldn't reach Conifer", help: "Check your connection and try again in a minute." },
 };
 
 export const MAX_CAS_BYTES = 10 * 1024 * 1024;

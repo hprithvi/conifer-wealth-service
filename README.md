@@ -17,12 +17,13 @@ Conifer provides analysis only, never investment advice.
 
 | Output | Method |
 | --- | --- |
-| Diversification scores (0-100) | Concentration (Herfindahl index on holding weights), volatility (diversification ratio) and correlation (position-weighted average correlation) |
+| Diversification scores (0-100, higher is better) | **Spread** = 100 × (1 − sum of squared weights); **Independence** = 100 × (1 − position-weighted average correlation); **Offset** = 100 × (1 − portfolio volatility ÷ weighted average volatility of holdings) |
 | Range of returns, 1 month to 5 years | Monte Carlo by block bootstrap of real historical days; reports the 10th, 50th and 90th percentiles |
 | Reproducibility | Every run stores its random seed and data window, so any report can be replayed exactly |
 | Projected Sharpe ratio | Simulated median return, annualised, against a stated risk-free rate |
 | Risk comparison of two portfolios | Rule-based verdict ("more", "less" or "about equally risky") with fixed wording; no generative AI |
 | Data quality | Every price series is checked for gaps, duplicates, stale prices, extreme moves and short history before use |
+| CAS upload | CAMS, KFintech, NSDL and CDSL statements read in memory with casparser; only holdings are kept, never PAN, contact details, folios or transactions. Bonds and NPS are listed as left out |
 | Name matching | Fuzzy matching of fund and stock names to ISINs; plan (Direct/Regular) and option (Growth/IDCW) must agree, and uncertain matches go to the user to confirm |
 
 ## Repository layout
@@ -88,6 +89,8 @@ Login needs a Supabase project configured as described in `docs/auth-setup.md`.
   database table is restricted to its owner by row-level security. See `SECURITY.md`.
 
 ## Data sources
+
+- Instrument master: the ISIN database bundled with [casparser-isin](https://github.com/codereverser/casparser-isin) (MIT): fund names, SEBI categories, stock issuers and NSE symbols. Updated when Dependabot bumps the package.
 
 - Mutual fund NAVs: [mfapi.in](https://www.mfapi.in/)
 - Stocks and ETFs: NSE bhav copies

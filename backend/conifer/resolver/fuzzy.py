@@ -82,6 +82,16 @@ def detect_option(name: str) -> str | None:
     return None
 
 
+def match_score(a: str, b: str, **_: object) -> float:
+    """Average of token-set and token-sort similarity.
+
+    Token-set alone scores 100 whenever one name's words are a subset of the other's, so
+    "Kotak Emerging Equity" would perfectly match "Kotak Global Emerging Market Overseas Equity
+    FoF". Averaging with token-sort penalises the extra words.
+    """
+    return (fuzz.token_set_ratio(a, b) + fuzz.token_sort_ratio(a, b)) / 2
+
+
 class Resolver:
     def __init__(self, instruments: list[Instrument], threshold: float = 90.0,
                  ambiguity_gap: float = 3.0, limit: int = 5):
@@ -108,7 +118,7 @@ class Resolver:
             return Resolution(query, None, [])
 
         choices = {idx: self._names[idx] for idx, _ in pool}
-        hits = process.extract(normalise(q), choices, scorer=fuzz.token_set_ratio, limit=self.limit)
+        hits = process.extract(normalise(q), choices, scorer=match_score, limit=self.limit)
         candidates = [Candidate(self.instruments[idx], float(score)) for _, score, idx in hits]
 
         match = None

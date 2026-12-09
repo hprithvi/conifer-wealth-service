@@ -27,6 +27,9 @@ export function createDemoAuthClient(): AuthClient {
     async getUser() {
       return user;
     },
+    async getAccessToken() {
+      return user ? "demo-token" : null;
+    },
     async updateMetadata(data) {
       if (user) user = { ...user, metadata: { ...user.metadata, ...data } };
       emit();

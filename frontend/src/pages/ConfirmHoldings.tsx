@@ -6,6 +6,7 @@ import type { Holding, UnmatchedLine } from "../cas/types";
 import { inr, pct, usePortfolios } from "../portfolio/PortfolioStore";
 
 const KIND_LABEL = { mutual_fund: "Fund", stock: "Stock", etf: "ETF" } as const;
+const SKIPPED_LABEL = { bond: ["bond", "bonds"], nps: ["NPS account", "NPS accounts"], other: ["other holding", "other holdings"] } as const;
 
 export function ConfirmHoldings() {
   const { draft, setDraft, save } = usePortfolios();
@@ -43,6 +44,14 @@ export function ConfirmHoldings() {
       <p><Link to="/app/upload">← Upload a different file</Link></p>
       <h1>Check your holdings</h1>
       <p>Statement as of {draft.statementDate}. Untick anything you don't want analysed, and fix values if they're out of date.</p>
+      {(draft.warnings ?? []).map((w) => <p key={w} className="notice" role="status">{w}</p>)}
+      {(draft.skipped ?? []).length > 0 && (
+        <p className="hint">
+          Left out of the analysis:{" "}
+          {draft.skipped!.map((g) => `${g.count} ${SKIPPED_LABEL[g.kind][g.count === 1 ? 0 : 1]} (${inr(g.value)})`).join(", ")}.
+          We analyse mutual funds, ETFs and stocks.
+        </p>
+      )}
 
       {pending.length > 0 && (
         <section className="notice" aria-labelledby="fix-title">
@@ -62,8 +71,19 @@ export function ConfirmHoldings() {
                 </>
               ) : (
                 <>
-                  <p className="hint">We couldn't match this to a listed fund or stock. It may have merged or closed.</p>
-                  <button className="link" onClick={() => resolve(l, null)}>Leave it out</button>
+                  <p className="hint">
+                    {l.candidates.length
+                      ? "We couldn't be sure which fund this is. Is it one of these?"
+                      : "We couldn't match this to a listed fund or stock. It may have merged, closed or been renamed."}
+                  </p>
+                  <div className="row">
+                    {l.candidates.map((c, i) => (
+                      <button key={`${c.name}-${c.variant}`} className="secondary" onClick={() => resolve(l, i)}>
+                        {c.name}{c.variant ? ` (${c.variant})` : ""}
+                      </button>
+                    ))}
+                    <button className="link" onClick={() => resolve(l, null)}>Leave it out</button>
+                  </div>
                 </>
               )}
             </div>

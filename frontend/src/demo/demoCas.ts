@@ -6,7 +6,10 @@
 import { CasError, type CasService, type ParsedCas } from "../cas/types";
 
 export const SAMPLE_CAS: ParsedCas = {
-  statementDate: "30 Nov 2026",
+  statementDate: "30-Nov-2026",
+  source: "CDSL",
+  skipped: [{ kind: "bond", count: 1, value: 200000 }],
+  warnings: [],
   holdings: [
     { id: "h1", name: "Parag Parikh Flexi Cap Fund", kind: "mutual_fund", variant: "Direct · Growth", group: "Flexi cap", value: 412000, included: true },
     { id: "h2", name: "UTI Nifty 50 Index Fund", kind: "mutual_fund", variant: "Direct · Growth", group: "Index fund", value: 298500, included: true },

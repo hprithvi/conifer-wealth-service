@@ -18,6 +18,8 @@ export interface AuthClient {
   sendCode(email: string): Promise<AuthResult>;
   verifyCode(email: string, code: string): Promise<AuthResult>;
   getUser(): Promise<AppUser | null>;
+  /** Bearer token for the Conifer API, or null when logged out. */
+  getAccessToken(): Promise<string | null>;
   updateMetadata(data: Record<string, unknown>): Promise<AuthResult>;
   signOut(): Promise<void>;
   onChange(callback: (user: AppUser | null) => void): () => void;
@@ -46,6 +48,10 @@ export function createSupabaseAuthClient(url: string, anonKey: string): AuthClie
     async getUser() {
       const { data } = await supabase.auth.getUser();
       return toAppUser(data.user);
+    },
+    async getAccessToken() {
+      const { data } = await supabase.auth.getSession();
+      return data.session?.access_token ?? null;
     },
     async updateMetadata(data) {
       const { error } = await supabase.auth.updateUser({ data });

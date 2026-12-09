@@ -11,8 +11,11 @@ from conifer.api.main import app
 ISSUER = "https://example.supabase.co/auth/v1"
 KEY = ec.generate_private_key(ec.SECP256R1())
 app.dependency_overrides[get_verifier] = lambda: TokenVerifier(ISSUER, lambda _t: KEY.public_key())
-TOKEN = jwt.encode({"sub": "user-1", "aud": "authenticated", "iss": ISSUER, "exp": int(time.time()) + 3600},
-                   KEY, algorithm="ES256")
+TOKEN = jwt.encode(
+    {"sub": "user-1", "aud": "authenticated", "iss": ISSUER, "exp": int(time.time()) + 3600},
+    KEY,
+    algorithm="ES256",
+)
 
 client = TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"})
 anonymous = TestClient(app)
@@ -25,16 +28,18 @@ def test_protected_routes_need_a_token(prices, weights):
 
 
 def test_bad_token_rejected(prices, weights):
-    r = anonymous.post("/v1/analyze", json=_payload(prices, weights),
-                       headers={"Authorization": "Bearer not-a-jwt"})
+    r = anonymous.post(
+        "/v1/analyze", json=_payload(prices, weights), headers={"Authorization": "Bearer not-a-jwt"}
+    )
     assert r.status_code == 401
 
 
 def _payload(prices, weights, **extra):
     return {
         "weights": weights,
-        "prices": {k: {d.strftime("%Y-%m-%d"): float(v) for d, v in prices[k].items()}
-                   for k in prices.columns},
+        "prices": {
+            k: {d.strftime("%Y-%m-%d"): float(v) for d, v in prices[k].items()} for k in prices.columns
+        },
         "simulations": 1_000,
         **extra,
     }
@@ -82,9 +87,113 @@ def test_analyze_blocks_bad_data(prices, weights):
 
 
 def test_compare_endpoint():
-    body = {"model": {"annual_volatility": 0.25, "p10_return": -0.2, "max_drawdown": 0.4,
-                      "diversification": 40},
-            "current": {"annual_volatility": 0.18, "p10_return": -0.1, "max_drawdown": 0.3,
-                        "diversification": 60}}
+    body = {
+        "model": {"annual_volatility": 0.25, "p10_return": -0.2, "max_drawdown": 0.4, "diversification": 40},
+        "current": {
+            "annual_volatility": 0.18,
+            "p10_return": -0.1,
+            "max_drawdown": 0.3,
+            "diversification": 60,
+        },
+    }
     r = client.post("/v1/compare", json=body)
     assert r.status_code == 200 and r.json()["verdict"] == "more risky"
+
+
+# --- CAS upload ---------------------------------------------------------------------------
+
+from decimal import Decimal  # noqa: E402
+
+from casparser.exceptions import IncorrectPasswordError  # noqa: E402
+from casparser.types import (  # noqa: E402
+    CASData,
+    Folio,
+    InvestorInfo,
+    Scheme,
+    SchemeValuation,
+    StatementPeriod,
+)
+
+from conifer.api.main import get_cas_master, get_cas_reader  # noqa: E402
+
+
+def _statement():
+    s = Scheme(
+        scheme="Parag Parikh Flexi Cap Fund - Direct Plan Growth",
+        rta_code="X",
+        rta="CAMS",
+        isin="INF879O01027",
+        open=Decimal(0),
+        close=Decimal(10),
+        close_calculated=Decimal(10),
+        transactions=[],
+        valuation=SchemeValuation(date="30-Nov-2026", nav=Decimal(80), value=Decimal(800)),
+    )
+    return CASData(
+        statement_period=StatementPeriod(**{"from": "01-Jan-1990", "to": "30-Nov-2026"}),
+        folios=[Folio(folio="1/2", amc="PPFAS", PAN="ABCDE1234F", schemes=[s])],
+        investor_info=InvestorInfo(name="Asha", email="a@b.co", address="x", mobile="1"),
+        cas_type="DETAILED",
+        file_type="CAMS",
+    )
+
+
+@pytest.fixture
+def cas_app(master):
+    seen = {}
+
+    def reader(data, password):
+        seen["password"] = password
+        if password == "wrong":
+            raise IncorrectPasswordError("Incorrect PDF password!")
+        return _statement()
+
+    app.dependency_overrides[get_cas_master] = lambda: master
+    app.dependency_overrides[get_cas_reader] = lambda: reader
+    yield seen
+    app.dependency_overrides.pop(get_cas_master)
+    app.dependency_overrides.pop(get_cas_reader)
+
+
+def _upload(c, password="pw", body=b"%PDF-1.7 x"):
+    return c.post(
+        "/v1/cas", files={"file": ("cas.pdf", body, "application/pdf")}, data={"password": password}
+    )
+
+
+def test_cas_upload_returns_holdings_only(cas_app):
+    r = _upload(client)
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+    body = r.json()
+    assert body["holdings"][0]["isin"] == "INF879O01027"
+    assert body["holdings"][0]["variant"] == "Direct · Growth"
+    assert "ABCDE1234F" not in r.text and "Asha" not in r.text
+    assert cas_app["password"] == "pw"
+
+
+def test_cas_upload_needs_login(cas_app):
+    assert _upload(anonymous).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "kind"),
+    [
+        ({"password": "wrong"}, "WRONG_PASSWORD"),
+        ({"body": b"not a pdf"}, "UNREADABLE"),
+    ],
+)
+def test_cas_upload_errors_say_what_went_wrong(cas_app, kwargs, kind):
+    r = _upload(client, **kwargs)
+    assert r.status_code == 422 and r.json()["detail"] == {"error": kind}
+
+
+def test_cors_allows_the_site_but_not_strangers():
+    ok = anonymous.options(
+        "/v1/cas", headers={"Origin": "https://coniferwealth.in", "Access-Control-Request-Method": "POST"}
+    )
+    bad = anonymous.options(
+        "/v1/cas", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"}
+    )
+    assert ok.headers.get("access-control-allow-origin") == "https://coniferwealth.in"
+    assert "access-control-allow-origin" not in bad.headers

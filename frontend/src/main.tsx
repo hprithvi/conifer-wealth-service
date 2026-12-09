@@ -7,6 +7,7 @@ import { AuthProvider } from "./auth/AuthProvider";
 import type { AuthClient } from "./auth/authClient";
 import { createSupabaseAuthClient } from "./auth/authClient";
 import { unavailableCasService } from "./cas/CasServiceContext";
+import { createHttpCasService } from "./cas/httpCasService";
 import type { CasService } from "./cas/types";
 import "./styles.css";
 
@@ -24,6 +25,8 @@ async function boot() {
     cas = createDemoCasService();
   } else {
     client = createSupabaseAuthClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);
+    const api = import.meta.env.VITE_API_BASE_URL;
+    if (api) cas = createHttpCasService(api, () => client.getAccessToken());
   }
   // The demo is hosted where only the page itself is served, so it keeps routes in memory.
   const Router = DEMO ? MemoryRouter : BrowserRouter;
