@@ -7,11 +7,11 @@
   },
   "diversification": {
     "avg_correlation": 0.294764,
-    "concentration": 93.0,
-    "correlation": 35.2618,
     "diversification_ratio": 1.403191,
     "effective_holdings": 2.6316,
-    "volatility": 28.7339
+    "independence": 70.5236,
+    "offset": 28.7339,
+    "spread": 62.0
   },
   "max_drawdown": 0.2493841362,
   "simulation_12m": {

@@ -52,7 +52,7 @@ def test_analyze_end_to_end(prices, weights):
     sim = body["simulation"]
     assert sim["seed"] == 7
     assert sim["p10"] < sim["p50"] < sim["p90"]
-    assert set(body["diversification"]) >= {"concentration", "volatility", "correlation"}
+    assert set(body["diversification"]) >= {"spread", "independence", "offset"}
     assert all(q["usable"] for q in body["quality"].values())
 
 

@@ -4,57 +4,95 @@ import pytest
 
 from conifer.engine import metrics
 from conifer.engine.diversification import (
-    concentration_score,
-    correlation_score,
+    average_correlation,
+    independence_score,
+    offset_score,
     score_portfolio,
-    volatility_score,
+    spread_score,
 )
 
-
-def test_equal_weights_score_100_on_concentration():
-    score, eff = concentration_score({"A": 0.25, "B": 0.25, "C": 0.25, "D": 0.25})
-    assert score == pytest.approx(100.0)
-    assert eff == pytest.approx(4.0)
-
-
-def test_single_holding_scores_zero_on_concentration():
-    score, eff = concentration_score({"A": 1.0})
-    assert score == 0.0
-    assert eff == 1.0
+# Correlations from the Streamlit sample report (gold FoF, large, small, mid cap), 25% each.
+SAMPLE_CORR = np.array([
+    [1, 0.16, 0.114, 0.089],
+    [0.16, 1, 0.767, 0.719],
+    [0.114, 0.767, 1, 0.741],
+    [0.089, 0.719, 0.741, 1],
+])
 
 
-def test_concentrated_portfolio_scores_lower():
-    spread, _ = concentration_score({"A": 0.4, "B": 0.3, "C": 0.3})
-    lumpy, _ = concentration_score({"A": 0.8, "B": 0.1, "C": 0.1})
-    assert lumpy < spread
+@pytest.mark.parametrize(("n", "expected"), [(1, 0.0), (2, 50.0), (4, 75.0), (10, 90.0)])
+def test_spread_of_equal_holdings(n, expected):
+    score, eff = spread_score({str(i): 1 / n for i in range(n)})
+    assert score == pytest.approx(expected)
+    assert eff == pytest.approx(n)
 
 
-def test_identical_assets_have_no_volatility_benefit():
+def test_spread_does_not_reward_few_equal_holdings_with_100():
+    score, _ = spread_score({"A": 0.5, "B": 0.5})
+    assert score == pytest.approx(50.0)
+
+
+def test_lumpy_portfolio_spreads_less():
+    even, _ = spread_score({"A": 0.4, "B": 0.3, "C": 0.3})
+    lumpy, _ = spread_score({"A": 0.8, "B": 0.1, "C": 0.1})
+    assert lumpy < even
+
+
+def test_independence_of_sample_report_portfolio():
+    avg = average_correlation(SAMPLE_CORR, np.full(4, 0.25))
+    assert avg == pytest.approx(0.431667, abs=1e-6)
+    assert 100 * (1 - avg) == pytest.approx(56.83, abs=0.01)
+
+
+def test_identical_assets_have_zero_independence_and_zero_offset():
     r = pd.Series(np.random.default_rng(1).normal(0, 0.01, 500))
     df = pd.DataFrame({"A": r, "B": r})
-    score, ratio = volatility_score(df, {"A": 0.5, "B": 0.5})
+    indep, avg = independence_score(df, {"A": 0.5, "B": 0.5})
+    offset, ratio = offset_score(df, {"A": 0.5, "B": 0.5})
+    assert avg == pytest.approx(1.0)
+    assert indep == pytest.approx(0.0, abs=1e-6)
     assert ratio == pytest.approx(1.0)
-    assert score == pytest.approx(0.0, abs=1e-6)
+    assert offset == pytest.approx(0.0, abs=1e-6)
 
 
-def test_uncorrelated_assets_score_higher_on_correlation():
+def test_uncorrelated_assets_are_nearly_fully_independent():
     rng = np.random.default_rng(2)
-    df = pd.DataFrame({"A": rng.normal(0, 0.01, 2000), "B": rng.normal(0, 0.01, 2000)})
-    score, avg = correlation_score(df, {"A": 0.5, "B": 0.5})
-    assert abs(avg) < 0.1
-    assert score == pytest.approx(50.0, abs=5)
+    df = pd.DataFrame({"A": rng.normal(0, 0.01, 4000), "B": rng.normal(0, 0.01, 4000)})
+    indep, avg = independence_score(df, {"A": 0.5, "B": 0.5})
+    assert abs(avg) < 0.05
+    assert indep == pytest.approx(100.0, abs=5)
+
+
+def test_negatively_correlated_assets_cap_at_100():
+    r = pd.Series(np.random.default_rng(3).normal(0, 0.01, 500))
+    df = pd.DataFrame({"A": r, "B": -r + 1e-5})
+    indep, _ = independence_score(df, {"A": 0.5, "B": 0.5})
+    assert indep == 100.0
+
+
+def test_two_equal_uncorrelated_assets_offset_about_29():
+    # Equal vols, zero correlation: portfolio vol = avg vol / sqrt(2), so offset = 1 - 1/sqrt(2).
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame({"A": rng.normal(0, 0.01, 20000), "B": rng.normal(0, 0.01, 20000)})
+    offset, _ = offset_score(df, {"A": 0.5, "B": 0.5})
+    assert offset == pytest.approx(100 * (1 - 1 / np.sqrt(2)), abs=2)
+
+
+def test_single_holding_scores_zero_everywhere(returns):
+    col = returns.columns[0]
+    s = score_portfolio(returns[[col]], {col: 1.0})
+    assert (s.spread, s.independence, s.offset) == (0.0, 0.0, 0.0)
 
 
 def test_negative_weights_rejected():
     with pytest.raises(ValueError, match="negative"):
-        concentration_score({"A": 1.2, "B": -0.2})
+        spread_score({"A": 1.2, "B": -0.2})
 
 
-def test_score_portfolio_returns_all_three(returns, weights):
+def test_score_portfolio_returns_all_three_higher_is_better(returns, weights):
     s = score_portfolio(returns, weights)
-    assert 0 <= s.concentration <= 100
-    assert 0 <= s.volatility <= 100
-    assert 0 <= s.correlation <= 100
+    for v in (s.spread, s.independence, s.offset):
+        assert 0 <= v <= 100
 
 
 def test_max_drawdown_known_value():

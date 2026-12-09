@@ -1,10 +1,12 @@
-"""Three diversification scores, each on a 0-100 scale where higher means more diversified.
+"""Three diversification scores, each 0-100 where higher is always better.
 
-- Concentration: based on the Herfindahl-Hirschman index of holding weights. For the pilot it
-  uses fund weights, not the stocks inside funds, and the report labels it that way.
-- Volatility: how much portfolio volatility is below the weighted average volatility of its
-  holdings (the diversification ratio).
-- Correlation: how weakly the holdings move together, weighted by position size.
+- Spread: is the money split across many holdings or piled into a few?
+  100 x (1 - sum of squared weights). One holding scores 0, four equal holdings 75, ten 90.
+  Uses fund weights, not the stocks inside funds, and the report says so.
+- Independence: do the holdings rise and fall on different days, or together?
+  100 x (1 - position-weighted average pairwise correlation), clipped to 0-100.
+- Offset: how much of the holdings' ups and downs cancel out?
+  100 x (1 - portfolio volatility / weighted average volatility of the holdings).
 """
 
 from __future__ import annotations
@@ -17,9 +19,9 @@ import pandas as pd
 
 @dataclass(frozen=True)
 class DiversificationScores:
-    concentration: float
-    volatility: float
-    correlation: float
+    spread: float
+    independence: float
+    offset: float
     effective_holdings: float
     diversification_ratio: float
     avg_correlation: float
@@ -37,16 +39,35 @@ def _weights_vector(weights: dict[str, float], columns: list[str]) -> np.ndarray
     return w
 
 
-def concentration_score(weights: dict[str, float]) -> tuple[float, float]:
+def _clip(score: float) -> float:
+    return round(min(100.0, max(0.0, score)), 4)
+
+
+def spread_score(weights: dict[str, float]) -> tuple[float, float]:
     """Score and effective number of holdings (1 / HHI)."""
     w = _weights_vector(weights, list(weights))
     hhi = float((w ** 2).sum())
-    n = len(w)
-    score = 0.0 if n == 1 else 100.0 * (1.0 - hhi) / (1.0 - 1.0 / n)
-    return round(score, 4), 1.0 / hhi
+    return _clip(100.0 * (1.0 - hhi)), 1.0 / hhi
 
 
-def volatility_score(asset_returns: pd.DataFrame, weights: dict[str, float]) -> tuple[float, float]:
+def average_correlation(corr: np.ndarray, w: np.ndarray) -> float:
+    """Position-weighted average of the off-diagonal correlations."""
+    pair_w = np.outer(w, w)
+    np.fill_diagonal(pair_w, 0.0)
+    return float((pair_w * corr).sum() / pair_w.sum())
+
+
+def independence_score(asset_returns: pd.DataFrame, weights: dict[str, float]) -> tuple[float, float]:
+    """Score and position-weighted average pairwise correlation. One holding scores 0."""
+    cols = list(weights)
+    w = _weights_vector(weights, cols)
+    if len(cols) == 1:
+        return 0.0, 1.0
+    avg = average_correlation(asset_returns[cols].dropna().corr().to_numpy(), w)
+    return _clip(100.0 * (1.0 - avg)), avg
+
+
+def offset_score(asset_returns: pd.DataFrame, weights: dict[str, float]) -> tuple[float, float]:
     """Score and diversification ratio (weighted average volatility / portfolio volatility)."""
     cols = list(weights)
     w = _weights_vector(weights, cols)
@@ -55,31 +76,18 @@ def volatility_score(asset_returns: pd.DataFrame, weights: dict[str, float]) -> 
     port_vol = float(np.sqrt(w @ cov @ w))
     if port_vol <= 0:
         raise ValueError("portfolio volatility is zero")
-    ratio = float(w @ asset_vol) / port_vol
-    return round(100.0 * (1.0 - 1.0 / ratio), 4), ratio
-
-
-def correlation_score(asset_returns: pd.DataFrame, weights: dict[str, float]) -> tuple[float, float]:
-    """Score and position-weighted average pairwise correlation."""
-    cols = list(weights)
-    w = _weights_vector(weights, cols)
-    if len(cols) == 1:
-        return 0.0, 1.0
-    corr = asset_returns[cols].dropna().corr().to_numpy()
-    pair_w = np.outer(w, w)
-    np.fill_diagonal(pair_w, 0.0)
-    avg = float((pair_w * corr).sum() / pair_w.sum())
-    return round(50.0 * (1.0 - avg), 4), avg
+    avg_vol = float(w @ asset_vol)
+    return _clip(100.0 * (1.0 - port_vol / avg_vol)), avg_vol / port_vol
 
 
 def score_portfolio(asset_returns: pd.DataFrame, weights: dict[str, float]) -> DiversificationScores:
-    conc, eff_n = concentration_score(weights)
-    vol, ratio = volatility_score(asset_returns, weights)
-    cor, avg = correlation_score(asset_returns, weights)
+    spread, eff_n = spread_score(weights)
+    indep, avg = independence_score(asset_returns, weights)
+    offset, ratio = offset_score(asset_returns, weights)
     return DiversificationScores(
-        concentration=conc,
-        volatility=vol,
-        correlation=cor,
+        spread=spread,
+        independence=indep,
+        offset=offset,
         effective_holdings=round(eff_n, 4),
         diversification_ratio=round(ratio, 6),
         avg_correlation=round(avg, 6),
