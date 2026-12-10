@@ -24,6 +24,7 @@ Conifer provides analysis only, never investment advice.
 | Risk comparison of two portfolios | Rule-based verdict ("more", "less" or "about equally risky") with fixed wording; no generative AI |
 | Data quality | Every price series is checked for gaps, duplicates, stale prices, extreme moves and short history before use |
 | CAS upload | CAMS, KFintech, NSDL and CDSL statements read in memory with casparser; only holdings are kept, never PAN, contact details, folios or transactions. Bonds and NPS are listed as left out |
+| Daily data load | AMFI NAVs, NSE bhav copy and NIFTY 50/500 loaded twice nightly with retries, automatic catch-up of missed days, quarantine of suspicious files and email alerts. See [docs/daily-load.md](docs/daily-load.md) |
 | Name matching | Fuzzy matching of fund and stock names to ISINs; plan (Direct/Regular) and option (Growth/IDCW) must agree, and uncertain matches go to the user to confirm |
 
 ## Repository layout

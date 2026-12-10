@@ -197,3 +197,26 @@ def test_cors_allows_the_site_but_not_strangers():
     )
     assert ok.headers.get("access-control-allow-origin") == "https://coniferwealth.in"
     assert "access-control-allow-origin" not in bad.headers
+
+
+# --- data freshness -----------------------------------------------------------------------
+
+def test_freshness_endpoint_reports_each_source():
+    from datetime import date
+
+    from conifer.api.main import get_market_store
+    from conifer.pipeline.sources import PriceRow
+    from conifer.pipeline.store import Store
+
+    store = Store.sqlite()
+    d = date(2026, 12, 1)
+    store.load_day("nse_index", d, [PriceRow("NIFTY 50", d, 26000.0)], runs=1)
+    app.dependency_overrides[get_market_store] = lambda: store
+    try:
+        r = client.get("/v1/data/freshness")
+        assert anonymous.get("/v1/data/freshness").status_code == 401
+    finally:
+        app.dependency_overrides.pop(get_market_store)
+    by = {s["source"]: s for s in r.json()["sources"]}
+    assert by["nse_index"]["prices_up_to"] == "2026-12-01"
+    assert by["amfi_nav"]["prices_up_to"] is None and by["amfi_nav"]["stale"] is True

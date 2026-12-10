@@ -1,0 +1,16 @@
+Scheme Code;Scheme Name;ISIN Div Payout/ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
+
+Open Ended Schemes(Equity Scheme - Flexi Cap Fund)
+
+PPFAS Mutual Fund
+
+122639;Parag Parikh Flexi Cap Fund - Direct Plan - Growth;INF879O01027;-;92.1234;;;01-Dec-2026
+122640;Parag Parikh Flexi Cap Fund - Direct Plan - IDCW;INF879O01290;INF879O01308;34.5678;;;01-Dec-2026
+
+Open Ended Schemes(Equity Scheme - Small Cap Fund)
+
+SBI Mutual Fund
+
+125494;SBI Small Cap Fund - Regular Plan - Growth;inf200k01t28;NOTAPP;181.2;;;01-Dec-2026
+125497;SBI Small Cap Fund - Direct Plan - Growth;IINF200K01T51;;199.9;;;01-Dec-2026
+125498;SBI Small Cap Fund - Direct Plan - IDCW;INF200K01T69;;#N/A;;;01-Dec-2026

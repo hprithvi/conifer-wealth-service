@@ -20,6 +20,7 @@ dependencies = [
     "casparser>=1.5",  # reads CAMS, KFintech, NSDL and CDSL statements
     "casparser-isin>=2026.6.9",  # offline ISIN database used as the instrument master
     "python-multipart>=0.0.18",  # CAS file uploads
+    "psycopg[binary]>=3.2",  # Postgres (Supabase) for market data and the load log
     "pyjwt[crypto]>=2.9",
 ]
 

@@ -26,6 +26,8 @@ from conifer.engine.quality import check_series
 from conifer.engine.simulation import portfolio_daily_returns, simulate
 from conifer.ingest.cas import MAX_CAS_BYTES, CasParseError, _default_reader, parse_cas
 from conifer.ingest.master import InstrumentMaster, get_master
+from conifer.pipeline.freshness import freshness
+from conifer.pipeline.store import Store
 
 app = FastAPI(title="Conifer API", version=__version__)
 app.add_middleware(
@@ -44,6 +46,13 @@ def get_cas_master() -> InstrumentMaster:
 
 def get_cas_reader() -> Callable[[bytes, str], Any]:
     return _default_reader
+
+
+def get_market_store() -> Store:  # pragma: no cover - needs DATABASE_URL
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        raise HTTPException(503, "market data is not configured")
+    return Store.from_url(url)
 
 
 class AnalyzeRequest(BaseModel):
@@ -141,3 +150,14 @@ async def upload_cas(
         del data
         await file.close()
     return result.to_dict()
+
+
+@app.get("/v1/data/freshness")
+def data_freshness(
+    user: CurrentUser = Depends(require_user),  # noqa: B008
+    store: Store = Depends(get_market_store),  # noqa: B008
+) -> dict:
+    """How current each price source is, so every report can say "prices up to <date>"."""
+    from conifer.pipeline.__main__ import today_ist
+
+    return {"sources": freshness(store, today_ist())}
