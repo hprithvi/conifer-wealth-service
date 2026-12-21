@@ -81,11 +81,14 @@ def login_page() -> None:
             st.error(str(exc))
     if SS.get("login_note"):
         st.success(SS["login_note"])
-    if SS.get("code_email"):
+    # The code box shows as soon as there's an email, so a code you already have (an earlier
+    # email, or a test adviser's code from scripts/test_login_code.py) can be used without
+    # sending another one. Supabase still checks every code.
+    if email.strip() or SS.get("code_email"):
         code = st.text_input("6-digit code", key="login_code", max_chars=6)
         if st.button("Log in", type="primary", key="verify_code"):
             try:
-                session = services.auth().verify_code(SS["code_email"], code)
+                session = services.auth().verify_code(email.strip().lower() or SS["code_email"], code)
             except AuthError as exc:
                 st.error(str(exc))
                 return
@@ -266,6 +269,8 @@ def model_page() -> None:
             if cols[2].button("Add", key=f"add_{h.isin}", disabled=h.isin in picks):
                 picks[h.isin] = {"isin": h.isin, "name": h.name, "weight": 0.0}
                 st.rerun()
+    if SS.get("model_flash"):
+        st.success(SS.pop("model_flash"))
     if not picks:
         st.info("Search above and add holdings.")
         return
@@ -285,12 +290,12 @@ def model_page() -> None:
         picks[row["isin"]]["weight"] = float(row["weight"] or 0)
     total = sum(p["weight"] for p in picks.values())
     (st.success if abs(total - 100) < 0.01 else st.warning)(f"Total: {total:.2f}% (must be 100%)")
+    label = st.text_input("Model name", max_chars=80, key="model_label")
     c1, c2 = st.columns(2)
     if c1.button("Remove holdings with 0%"):
         for k in [k for k, p in picks.items() if p["weight"] <= 0]:
             picks.pop(k)
         st.rerun()
-    label = st.text_input("Model name", max_chars=80, key="model_label")
     if c2.button("Save model portfolio", type="primary"):
         weights = {k: p["weight"] for k, p in picks.items() if p["weight"] > 0}
         if abs(total - 100) >= 0.01 or len(weights) != len(picks):
@@ -299,7 +304,9 @@ def model_page() -> None:
         try:
             store().save(label, "model", weights, client.id if client else None)
             SS["model_picks"] = {}
-            st.success("Model saved.")
+            SS.pop("model_editor", None)
+            SS["model_flash"] = f"Model saved: {label.strip()}."
+            st.rerun()
         except StoreError as exc:
             st.error(str(exc))
 

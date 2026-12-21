@@ -77,13 +77,21 @@ class PostgresPrices:
         text = " ".join(text.split())[:60]
         if len(text) < 2:
             return []
-        like = "%" + text.replace("\\", "").replace("%", "").replace("_", "\\_") + "%"
-        rows = self._rows(
-            "select isin, asset_type, symbol, name from assets "
-            "where is_active is not false and (name ilike %s or symbol ilike %s or isin = upper(%s)) "
-            "order by (symbol ilike %s) desc, asset_type, name limit %s",
-            (like, like, text, text, limit),
+        # Every word must appear in the name or symbol, in any order ("gold etf nippon" works).
+        words = [w.replace("\\", "").replace("%", "").replace("_", "\\_") for w in text.split()[:6]]
+        words = [w for w in words if w]
+        if not words:
+            return []
+        word_sql = " and ".join(["(name ilike %s or symbol ilike %s)"] * len(words))
+        params: list[Any] = [p for w in words for p in (f"%{w}%", f"%{w}%")]
+        squashed = "".join(text.split()).upper()
+        # word_sql holds only "%s" placeholders; every value is passed as a parameter.
+        query = (
+            "select isin, asset_type, symbol, name from assets "  # noqa: S608
+            f"where is_active is not false and (({word_sql}) or isin = %s) "
+            "order by (upper(symbol) = %s) desc, (name ilike %s) desc, length(name), name limit %s"
         )
+        rows = self._rows(query, (*params, squashed, squashed, f"{words[0]}%", limit))
         return [Listing(*r) for r in rows]
 
     def names(self, isins: Iterable[str]) -> dict[str, Listing]:

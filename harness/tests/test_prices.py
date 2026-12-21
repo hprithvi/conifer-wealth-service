@@ -91,9 +91,10 @@ def test_search_escapes_wildcards_and_needs_two_characters():
     conn = FakeConn()
     p = PostgresPrices("x", connect=lambda u: conn)
     assert p.search("a") == []
-    p.search("50%_off")
-    like = conn.statements[-1][1][0]
-    assert like == "%50\\_off%"
+    p.search("50%_off gold")
+    sql, params = conn.statements[-1]
+    assert params[:4] == ("%50\\_off%", "%50\\_off%", "%gold%", "%gold%")
+    assert sql.count("%s") == len(params)
 
 
 def test_to_frame_pivots_by_date():

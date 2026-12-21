@@ -67,3 +67,41 @@ def test_short_shared_history_is_an_error(prices):
 def test_worst_case_only_verdict(prices):
     r = run(prices, worst_case_only=True)
     assert set(r.worse_on + r.better_on) <= {"bad-case (10th percentile) return"}
+
+
+def test_unadjusted_bonus_is_scaled_and_noted(prices):
+    f = prices.frame.copy()
+    day = f.index[500]
+    f.loc[f.index >= day, "INE040A01034"] /= 2  # a 1:1 bonus the feed didn't adjust for
+    prices.frame = f
+    r = run(prices)
+    note = [w for w in r.current.warnings if "1:1 bonus" in w]
+    assert note and str(day.date()) in note[0]
+    clean = run(
+        type(prices)(
+            prices.frame.assign(INE040A01034=f["INE040A01034"].where(f.index >= day, f["INE040A01034"] / 2)),
+            list(prices.listings.values()),
+        )
+    )
+    assert r.current.max_drawdown == pytest.approx(clean.current.max_drawdown, rel=1e-9)
+    assert r.current.max_drawdown < 0.45
+
+
+def test_ordinary_fall_is_not_treated_as_a_split():
+    import pandas as pd
+
+    from conifer_harness.analysis import adjust_for_splits
+
+    s = pd.Series([100.0, 100.0, 62.0, 61.0], index=pd.bdate_range("2026-01-01", periods=4))
+    out, notes = adjust_for_splits(s)
+    assert notes == [] and out.equals(s)
+
+
+def test_holding_whose_prices_stopped_is_left_out(prices):
+    f = prices.frame.copy()
+    f.loc[f.index > f.index[-40], "INF200K01T51"] = float("nan")
+    prices.frame = f
+    r = run(prices)
+    [e] = r.model.excluded
+    assert e.isin == "INF200K01T51" and "prices stop on" in e.reason
+    assert r.history_end == str(AS_OF)

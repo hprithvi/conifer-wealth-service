@@ -69,6 +69,17 @@ def test_login_with_emailed_code(env):
     assert at.title[0].value == "Clients"
 
 
+def test_a_code_you_already_have_works_without_sending_another(env):
+    _, auth = env
+    auth.sent.append("test-adviser-1@example.com")  # e.g. a code from test_login_code.py
+    at = app().run()
+    at.text_input(key="login_email").set_value("test-adviser-1@example.com").run()
+    at.text_input(key="login_code").set_value(FakeAuth.CODE)
+    at.button(key="verify_code").click().run()
+    assert at.title[0].value == "Clients"
+    assert auth.sent == ["test-adviser-1@example.com"]  # nothing new was sent
+
+
 def test_resend_is_blocked_for_a_minute(env):
     at = app().run()
     at.text_input(key="login_email").set_value("a@example.com")
@@ -132,7 +143,7 @@ def test_model_saved_when_weights_add_to_100(env):
     assert "Total: 100.00%" in texts(at)
     at.text_input(key="model_label").set_value("Balanced")
     [b for b in at.button if b.label == "Save model portfolio"][0].click().run()
-    assert "Model saved" in texts(at)
+    assert "Model saved: Balanced." in texts(at)
     store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
     [m] = store.portfolios(kind="model")
     assert m.client_id is None and store.holdings(m.id) == pytest.approx(

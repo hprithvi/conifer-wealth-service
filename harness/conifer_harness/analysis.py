@@ -79,16 +79,51 @@ class ComparisonResult:
     engine_version: str = ENGINE_VERSION
 
 
+# A one-day fall this close to a simple ratio is almost always a split or bonus issue that the
+# price feed didn't adjust for (e.g. a 1:1 bonus halves the price overnight).
+SPLIT_RATIOS = {
+    0.5: "1:1 bonus or 2-for-1 split",
+    1 / 3: "2:1 bonus or 3-for-1 split",
+    0.25: "3:1 bonus or 4-for-1 split",
+    0.2: "5-for-1 split",
+    0.1: "10-for-1 split",
+    2 / 3: "1:2 bonus or 3-for-2 split",
+}
+SPLIT_TOLERANCE = 0.03
+STALE_DAYS = 10  # a holding whose prices stop this long before the others is left out
+
+
+def adjust_for_splits(prices: pd.Series) -> tuple[pd.Series, list[str]]:
+    """Scale prices before a probable unadjusted split or bonus so the series is continuous.
+    Only for listed shares (ISINs starting INE); fund NAVs never split."""
+    s = prices.dropna().copy()
+    notes = []
+    ratio = s / s.shift(1)
+    for day, r in ratio[ratio < 0.7].items():
+        for target, label in SPLIT_RATIOS.items():
+            if abs(r / target - 1) <= SPLIT_TOLERANCE:
+                s.loc[s.index < day] *= target
+                notes.append(f"prices before {day.date()} scaled by {target:.3g} for a probable {label}")
+                break
+    return s, notes
+
+
 def _usable_columns(
     closes: pd.DataFrame, weights: dict[str, float], mapping: dict[str, str]
 ) -> tuple[dict[str, float], list[Excluded], list[str]]:
     """Weights keyed by price column, plus what was left out and why."""
     excluded, warnings = [], []
     by_col: dict[str, float] = {}
+    latest = closes.index.max()
     for isin, w in weights.items():
         col = mapping.get(isin)
         if col is None or col not in closes.columns:
             excluded.append(Excluded(isin, w, "no prices in the database"))
+            continue
+        last = closes[col].last_valid_index()
+        if last is None or (latest - last).days > STALE_DAYS:
+            when = "never" if last is None else f"on {last.date()}"
+            excluded.append(Excluded(isin, w, f"prices stop {when}, before the others ({latest.date()})"))
             continue
         report = check_series(isin, closes[col].dropna())
         if not report.usable:
@@ -157,10 +192,19 @@ def compare_portfolios(
     closes = prices.closes(set(mapping.values()), start)
     if closes.empty:
         raise AnalysisError("None of the holdings have prices in the database.")
-    closes = closes[closes.index <= pd.Timestamp(as_of)]
+    closes = closes[closes.index <= pd.Timestamp(as_of)].copy()
+    split_notes: dict[str, list[str]] = {}
+    for col in closes.columns:
+        if col.startswith("INE"):
+            adjusted, notes = adjust_for_splits(closes[col])
+            if notes:
+                closes[col] = adjusted.reindex(closes.index)
+                split_notes[col] = notes
 
     cur_w, cur_ex, cur_warn = _usable_columns(closes, current, mapping)
     mod_w, mod_ex, mod_warn = _usable_columns(closes, model, mapping)
+    for weights, warn in ((cur_w, cur_warn), (mod_w, mod_warn)):
+        warn[:0] = [f"{col}: {n}" for col in weights for n in split_notes.get(col, [])]
     for name, w in (("current", cur_w), ("model", mod_w)):
         if not w:
             raise AnalysisError(f"No holding in the {name} portfolio has usable prices.")
