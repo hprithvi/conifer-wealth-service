@@ -30,7 +30,7 @@ def test_send_code_asks_supabase_for_an_email_code():
     AuthClient(URL, "sb_publishable_x", client(handler)).send_code(" A@Example.com ")
     assert seen == {
         "path": "/auth/v1/otp",
-        "body": {"email": "a@example.com", "create_user": True},
+        "body": {"email": "a@example.com", "create_user": False},
         "key": "sb_publishable_x",
     }
 
@@ -150,3 +150,26 @@ def test_test_addresses():
     assert is_test_email("Test-Adviser-5@example.com", "example.com")
     assert not is_test_email("prithvi@example.com", "example.com")
     assert not is_test_email("test-adviser-1@example.com.evil.com", "example.com")
+
+
+def test_invite_only_by_default():
+    bodies = []
+
+    def handler(req):
+        bodies.append(json.loads(req.content))
+        return httpx.Response(422, json={"msg": "Signups not allowed for otp"})
+
+    with pytest.raises(AuthError, match="hasn't been invited"):
+        AuthClient(URL, "k", client(handler)).send_code("stranger@example.org")
+    assert bodies[0]["create_user"] is False
+
+
+def test_signup_can_be_allowed():
+    bodies = []
+
+    def handler(req):
+        bodies.append(json.loads(req.content))
+        return httpx.Response(200, json={})
+
+    AuthClient(URL, "k", client(handler), allow_signup=True).send_code("new@example.org")
+    assert bodies[0]["create_user"] is True

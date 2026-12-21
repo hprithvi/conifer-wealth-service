@@ -12,7 +12,7 @@ from conifer_harness.supa import AuthClient, Rest, Session
 
 def auth() -> AuthClient:
     s = get_settings()
-    return AuthClient(s.supabase_url, s.supabase_anon_key.get_secret_value())
+    return AuthClient(s.supabase_url, s.supabase_anon_key.get_secret_value(), allow_signup=s.allow_signup)
 
 
 def store(session: Session) -> PortfolioStore:

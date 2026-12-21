@@ -1,0 +1,3 @@
+# For Streamlit Community Cloud (main file: harness/app.py). Installs the engine plus the
+# harness extras from this repository. Locally, use:  pip install -e "backend[dev,harness]"
+./backend[harness]

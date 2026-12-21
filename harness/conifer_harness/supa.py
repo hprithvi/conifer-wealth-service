@@ -76,18 +76,25 @@ def _session(body: dict) -> Session:
 class AuthClient:
     """Login with an emailed 6-digit code (Supabase "email OTP")."""
 
-    def __init__(self, url: str, anon_key: str, client: httpx.Client | None = None):
+    def __init__(
+        self, url: str, anon_key: str, client: httpx.Client | None = None, allow_signup: bool = False
+    ):
         self.base = url.rstrip("/") + "/auth/v1"
         self.headers = _key_headers(anon_key)
         self.http = client or httpx.Client(timeout=TIMEOUT)
+        # Invite-only by default: a code is sent only to addresses that already have an account
+        # (created with scripts/invite_testers.py), so a stranger with the link can't sign up.
+        self.allow_signup = allow_signup
 
     def send_code(self, email: str) -> None:
         email = email.strip().lower()
         if not EMAIL.match(email):
             raise AuthError("Enter a valid email address.")
         r = self.http.post(
-            f"{self.base}/otp", headers=self.headers, json={"email": email, "create_user": True}
+            f"{self.base}/otp", headers=self.headers, json={"email": email, "create_user": self.allow_signup}
         )
+        if r.status_code == 422 and not self.allow_signup and "signup" in _error_text(r).lower():
+            raise AuthError("This email hasn't been invited to the test. Ask Conifer for an invite.")
         if r.status_code == 429:
             raise AuthError("Too many codes requested. Wait a minute and try again.")
         if r.status_code >= 400:

@@ -27,6 +27,8 @@ class HarnessSettings(BaseSettings):
     session_idle_timeout_seconds: int = Field(3600, ge=300)
     risk_free_rate_annual: float = Field(0.065, ge=0, le=0.25)
     test_user_domain: str = "example.com"
+    # False: only invited addresses get a code (see scripts/invite_testers.py).
+    allow_signup: bool = False
 
 
 @lru_cache
