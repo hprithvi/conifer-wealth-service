@@ -170,3 +170,55 @@ def test_not_a_pdf():
 def test_empty_statement():
     with pytest.raises(ValueError, match="No holdings"):
         read({"file_type": "CAMS", "folios": []})
+
+
+NSDL_WITH_FOLIOS = {
+    **NSDL,
+    "accounts": NSDL["accounts"]
+    + [
+        {
+            "name": "Mutual Fund Folios",
+            "type": "Mutual Fund Folios",
+            "owners": [{"name": "Test Person", "PAN": "ABCDE1234F"}],
+            "equities": [],
+            "mutual_funds": [  # the same CAMS folio units, valued a few days earlier
+                {"isin": "INF879O01027", "name": "PARAG PARIKH FLEXI CAP", "balance": 1600, "value": 125000.0}
+            ],
+        }
+    ],
+}
+
+
+def test_whole_portfolio_from_cams_and_nsdl_counts_folios_once():
+    statements = {"cams.pdf": CAMS, "nsdl.pdf": NSDL_WITH_FOLIOS}
+    passwords_seen = []
+
+    def reader(data, pw):
+        passwords_seen.append(pw)
+        return statements[pw]  # each file is read with its own password
+
+    r = cas_flow.read_statements([(n, PDF, n) for n in statements], reader=reader)
+    assert passwords_seen == ["cams.pdf", "nsdl.pdf"]
+    by_isin = {h["isin"]: h for h in r["holdings"]}
+    assert by_isin["INF879O01027"]["value"] == 128000.0  # CAMS's 120,000 + 8,000, not NSDL's copy
+    assert "counted once" in by_isin["INF879O01027"]["note"]
+    assert by_isin["INE040A01034"]["sources"] == "NSDL"
+    assert [s["source"] for s in r["statements"]] == ["CAMS/KFintech", "NSDL"]
+    values = cas_flow.values_by_isin(r, {h["id"] for h in r["holdings"]}, {})
+    assert sum(values.values()) == pytest.approx(128000 + 45000 + 17500 + 9000 + 6500)
+    assert "ABCDE1234F" not in json.dumps(r) and "IN300000" not in json.dumps(r)
+
+
+def test_two_cams_statements_are_refused_with_a_reason():
+    with pytest.raises(ValueError, match="count the same funds twice"):
+        cas_flow.read_statements([("a.pdf", PDF, "x"), ("b.pdf", PDF, "y")], reader=lambda d, p: CAMS)
+
+
+def test_a_bad_password_names_the_file():
+    def reader(data, pw):
+        if pw == "wrong":
+            raise Exception("Incorrect password")
+        return CAMS
+
+    with pytest.raises(ValueError, match=r"^nsdl.pdf: Wrong password"):
+        cas_flow.read_statements([("cams.pdf", PDF, "ok"), ("nsdl.pdf", PDF, "wrong")], reader=reader)

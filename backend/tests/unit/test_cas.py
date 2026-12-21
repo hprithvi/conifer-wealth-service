@@ -232,3 +232,35 @@ def test_debenture_held_as_demat_equity_is_left_out_as_a_bond(master):
     assert [h.isin for h in r.holdings] == ["INE040A01034"]
     assert r.unmatched == []
     assert {s.kind: s.value for s in r.skipped} == {"bond": 1_000}
+
+
+def test_depository_folio_section_and_demat_units_are_told_apart(master):
+    owner = DematOwner(name="Asha Rao", PAN="ABCDE1234F")
+    gold = MutualFund(
+        name="HDFC GOLD ETF", isin="INF179K01CN1", balance=Decimal(10), nav=Decimal(60), value=Decimal(600)
+    )
+    ppfas = MutualFund(
+        name="PARAG PARIKH FLEXI CAP",
+        isin="INF879O01027",
+        balance=Decimal(10),
+        nav=Decimal(90),
+        value=Decimal(900),
+    )
+    demat = DematAccount(
+        name="Broker", type="NSDL Demat Account", dp_id="IN300000", client_id="10000001", folios=0,
+        balance=Decimal(0), owners=[owner], equities=[], mutual_funds=[gold],
+    )  # fmt: skip
+    folios = DematAccount(
+        name="Mutual Fund Folios", type="Mutual Fund Folios", folios=1, balance=Decimal(0), owners=[owner],
+        equities=[], mutual_funds=[ppfas],
+    )  # fmt: skip
+    data = NSDLCASData(
+        accounts=[demat, folios], statement_period=PERIOD, investor_info=INVESTOR, file_type="NSDL"
+    )
+    r = run(data, master)
+    held = {h.isin: (h.held, bool(h.account)) for h in r.holdings}
+    assert held == {"INF179K01CN1": ("demat", True), "INF879O01027": ("folio", False)}
+    assert len(r.owners) == 1
+    text = json.dumps(r.to_dict())
+    for secret in ("ABCDE1234F", "IN300000", "10000001", "Asha"):
+        assert secret not in text

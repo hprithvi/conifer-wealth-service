@@ -56,8 +56,10 @@ market history to show the range of outcomes, not a single guess.
 FEATURES = [
     "Mutual funds, ETFs and stocks analysed together, in one portfolio and one report, instead of "
     "a separate view for each.",
-    "Read a CAS from CAMS, KFintech, NSDL or CDSL in memory, match every line to a fund or stock, "
-    "and let you fix the few it can't match.",
+    "Read your CAMS+KFintech and NSDL/CDSL statements together, in memory, and combine them into "
+    "one portfolio: funds held in both are counted once, demat holdings are added, and a table "
+    "shows where each holding came from.",
+    "Match every line to a fund or stock, and let you fix the few it can't match.",
     "Keep clients by nickname only, each adviser seeing only their own clients.",
     "A full report for one portfolio: components and asset-type split, daily and annual volatility, "
     "past return, largest past fall, Sharpe ratio, and three diversification scores.",
@@ -107,11 +109,11 @@ PRIVACY_OTHER = [
 ]
 
 CAS_COVERAGE = (
-    "**Which statement to use.** The CAMS+KFintech CAS covers **mutual funds only** (held as "
-    "folios). The **NSDL or CDSL CAS** covers what's in the demat account, **stocks and ETFs**, plus "
-    "mutual fund units held in demat and, usually, the mutual fund folios linked to the same PAN. "
-    "For the all-in-one view of funds, ETFs and stocks together, upload the NSDL or CDSL CAS. "
-    "Bonds and NPS in a statement are listed but left out of the analysis."
+    "**Which statements to use.** The CAMS+KFintech CAS covers **mutual funds only** (held as "
+    "folios). The **NSDL or CDSL CAS** covers the demat account: **stocks and ETFs**, plus mutual "
+    "fund units held in demat. For the full picture, **upload your CAMS+KFintech statement and your "
+    "NSDL or CDSL statement together**: Conifer combines them into one portfolio, counting a fund "
+    "that appears in both only once. Bonds and NPS are listed but left out of the analysis."
 )
 
 CAS_STEPS = {

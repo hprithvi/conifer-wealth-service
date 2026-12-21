@@ -10,7 +10,10 @@ PDF bytes and password are never logged, written to disk or stored.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
+import secrets
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -22,6 +25,22 @@ from conifer.ingest.master import Instrument, InstrumentMaster, base_name
 SUGGESTION_FLOOR = 80.0  # below this, a name is not worth offering as a suggestion
 
 MAX_CAS_BYTES = 10 * 1024 * 1024
+
+# Fund units held as folios (CAMS/KFintech, and the "Mutual Fund Folios" section of an NSDL or
+# CDSL statement) versus units in a demat account. The same folio units appear in both kinds of
+# statement; demat units appear only in the depository statement.
+FOLIO, DEMAT = "folio", "demat"
+FOLIO_ACCOUNT_TYPES = {"mutual fund folios"}
+RTA_SOURCES = {"CAMS", "KFINTECH"}
+
+# A random key made when the process starts and never saved. Fingerprints of PANs and demat
+# account numbers made with it let two statements read together be compared, and can't be turned
+# back into the PAN or account number, nor matched with anything outside this process.
+_FINGERPRINT_KEY = secrets.token_bytes(32)
+
+
+def fingerprint(text: str) -> str:
+    return hmac.new(_FINGERPRINT_KEY, text.strip().upper().encode(), hashlib.sha256).hexdigest()[:16]
 
 
 class CasError(StrEnum):
@@ -56,6 +75,8 @@ class HoldingOut:
     group: str
     value: float
     included: bool = True
+    held: str = FOLIO  # FOLIO or DEMAT
+    account: str = ""  # fingerprint of the demat account; "" for folios
 
 
 @dataclass(frozen=True)
@@ -74,6 +95,7 @@ class UnmatchedOut:
     value: float
     reason: str  # "plan_or_option_missing" | "no_match"
     candidates: list[CandidateOut]
+    held: str = FOLIO
 
 
 @dataclass(frozen=True)
@@ -91,6 +113,7 @@ class CasResult:
     unmatched: list[UnmatchedOut] = field(default_factory=list)
     skipped: list[SkippedOut] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    owners: list[str] = field(default_factory=list)  # PAN fingerprints, for comparing statements
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -146,29 +169,44 @@ def _suggestions(res: Any, master: InstrumentMaster) -> tuple[str, list[Instrume
     return "no_match", insts
 
 
-def _raw_lines(raw: dict) -> tuple[list[tuple[str | None, str, float]], dict[str, list[float]]]:
-    """(isin, name, value) for every analysable line, plus values of lines we leave out."""
-    lines: list[tuple[str | None, str, float]] = []
+Line = tuple[str | None, str, float, str, str]  # isin, name, value, held, account
+
+
+def _raw_lines(raw: dict) -> tuple[list[Line], dict[str, list[float]]]:
+    """(isin, name, value, held, account) for every analysable line, plus values of lines we
+    leave out."""
+    lines: list[Line] = []
     skipped: dict[str, list[float]] = defaultdict(list)
     for folio in raw.get("folios") or []:  # CAMS / KFintech
         for s in folio.get("schemes") or []:
             if _num(s.get("close")) <= 0:
                 continue
             value = _num((s.get("valuation") or {}).get("value"))
-            lines.append((s.get("isin"), str(s.get("scheme", "")).strip(), value))
+            lines.append((s.get("isin"), str(s.get("scheme", "")).strip(), value, FOLIO, ""))
     for acct in raw.get("accounts") or []:  # NSDL / CDSL
-        for eq in acct.get("equities") or []:
-            if _num(eq.get("num_shares")) > 0:
-                lines.append((eq.get("isin"), str(eq.get("name") or "").strip(), _num(eq.get("value"))))
-        for mf in acct.get("mutual_funds") or []:
-            if _num(mf.get("balance")) > 0:
-                lines.append((mf.get("isin"), str(mf.get("name") or "").strip(), _num(mf.get("value"))))
+        if str(acct.get("type") or "").strip().lower() in FOLIO_ACCOUNT_TYPES:
+            held, account = FOLIO, ""
+        else:
+            held = DEMAT
+            account = fingerprint(f"{acct.get('dp_id') or ''}|{acct.get('client_id') or ''}")
+        rows = [e for e in acct.get("equities") or [] if _num(e.get("num_shares")) > 0]
+        rows += [m for m in acct.get("mutual_funds") or [] if _num(m.get("balance")) > 0]
+        for r in rows:
+            name = str(r.get("name") or "").strip()
+            lines.append((r.get("isin"), name, _num(r.get("value")), held, account))
         for b in acct.get("bonds") or []:
             skipped["bond"].append(_num(b.get("value")))
     nps = raw.get("nps")
     if nps and _num(nps.get("value")) > 0:
         skipped["nps"].append(_num(nps.get("value")))
     return lines, skipped
+
+
+def _owners(raw: dict) -> list[str]:
+    pans = {f.get("PAN") for f in raw.get("folios") or []}
+    for acct in raw.get("accounts") or []:
+        pans |= {o.get("PAN") for o in acct.get("owners") or []}
+    return sorted(fingerprint(p) for p in pans if p and p.strip())
 
 
 def parse_cas(data: bytes, password: str, master: InstrumentMaster,
@@ -188,10 +226,11 @@ def parse_cas(data: bytes, password: str, master: InstrumentMaster,
     # never read past this point.
     lines, skipped_values = _raw_lines(raw)
 
-    matched: dict[str, tuple[Instrument, float]] = {}
+    owners = _owners(raw)
+    matched: dict[tuple[str, str, str], tuple[Instrument, float]] = {}
     other: list[float] = []
     unmatched: list[UnmatchedOut] = []
-    for isin, name, value in lines:
+    for isin, name, value, held, account in lines:
         if value <= 0:
             continue
         inst = master.lookup(isin)
@@ -202,7 +241,7 @@ def parse_cas(data: bytes, password: str, master: InstrumentMaster,
             else:
                 reason, cands = _suggestions(res, master)
                 unmatched.append(UnmatchedOut(f"u{len(unmatched) + 1}", name, round(value, 2), reason,
-                                              [_candidate(c) for c in cands]))
+                                              [_candidate(c) for c in cands], held))
                 continue
         if inst is None:  # an ISIN we know is outside the analysis, or not in the database
             outside = master.outside_kind(isin)
@@ -211,18 +250,19 @@ def parse_cas(data: bytes, password: str, master: InstrumentMaster,
             elif outside:
                 other.append(value)
             elif isin and isin.upper().startswith(("INE", "INF")):
-                unmatched.append(
-                    UnmatchedOut(f"u{len(unmatched) + 1}", name or isin, round(value, 2), "no_match", [])
-                )
+                uid = f"u{len(unmatched) + 1}"
+                unmatched.append(UnmatchedOut(uid, name or isin, round(value, 2), "no_match", [], held))
             else:
                 other.append(value)
             continue
-        prev = matched.get(inst.isin)
-        matched[inst.isin] = (inst, value + (prev[1] if prev else 0.0))  # same fund in two folios
+        key = (inst.isin, held, account)
+        prev = matched.get(key)
+        matched[key] = (inst, value + (prev[1] if prev else 0.0))  # same fund in two folios
 
     holdings = [
-        HoldingOut(f"h{i + 1}", inst.isin, inst.name, inst.kind, inst.variant, inst.group, round(value, 2))
-        for i, (inst, value) in enumerate(sorted(matched.values(), key=lambda t: -t[1]))
+        HoldingOut(f"h{i + 1}", inst.isin, inst.name, inst.kind, inst.variant, inst.group, round(value, 2),
+                   held=key[1], account=key[2])
+        for i, (key, (inst, value)) in enumerate(sorted(matched.items(), key=lambda kv: -kv[1][1]))
     ]
     if other:
         skipped_values["other"].extend(other)
@@ -244,4 +284,5 @@ def parse_cas(data: bytes, password: str, master: InstrumentMaster,
         unmatched=unmatched,
         skipped=skipped,
         warnings=warnings,
+        owners=owners,
     )

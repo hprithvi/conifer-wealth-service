@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from conifer.ingest.cas import CasError, CasParseError, parse_cas
 from conifer.ingest.master import get_master
+from conifer.ingest.merge import MAX_STATEMENTS, MergeError, merge_statements
 
 ERROR_TEXT = {
     CasError.WRONG_PASSWORD: "Wrong password. CAMS uses the password you chose when requesting it; "
@@ -41,6 +42,27 @@ def read_statement(data: bytes, password: str, reader=None) -> dict:
         raise ValueError(ERROR_TEXT[exc.kind]) from None
     finally:
         del data, password
+
+
+def read_statements(files: list[tuple[str, bytes, str]], reader=None) -> dict:
+    """Read up to three statements (file name, bytes, password) and combine them into one
+    portfolio. Raises ValueError naming the file that failed, with a message safe to show."""
+    if not files:
+        raise ValueError("Choose at least one PDF.")
+    if len(files) > MAX_STATEMENTS:
+        raise ValueError(f"Choose at most {MAX_STATEMENTS} statements.")
+    results = []
+    try:
+        for name, data, password in files:
+            try:
+                results.append(read_statement(data, password, reader))
+            except ValueError as exc:
+                raise ValueError(f"{name}: {exc}") from None
+        return merge_statements(results)
+    except MergeError as exc:
+        raise ValueError(str(exc)) from None
+    finally:
+        del files
 
 
 def summarise(result: dict) -> CasSummary:

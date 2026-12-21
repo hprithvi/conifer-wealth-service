@@ -68,9 +68,14 @@ def test_privacy_text_matches():
 
 def test_cas_reading_logs_nothing():
     root = Path(__file__).parents[2]
-    for f in (root / "backend/conifer/ingest/cas.py", root / "harness/conifer_harness/cas_flow.py"):
-        src = f.read_text()
-        assert "logging" not in src and "print(" not in src and "open(" not in src, f
+    files = (
+        "backend/conifer/ingest/cas.py",
+        "backend/conifer/ingest/merge.py",
+        "harness/conifer_harness/cas_flow.py",
+    )
+    for f in files:
+        src = (root / f).read_text()
+        assert not re.search(r"\bimport logging|\blogger\b|\bprint\(|\bopen\(|write_", src), f
 
 
 def test_sample_portfolio_adds_up_and_is_labelled_dummy():

@@ -41,7 +41,7 @@ from conifer_harness.analysis import (  # noqa: E402
     analyse_portfolio,
     compare_portfolios,
 )
-from conifer_harness.cas_flow import read_statement, summarise, values_by_isin  # noqa: E402
+from conifer_harness.cas_flow import read_statements, summarise, values_by_isin  # noqa: E402
 from conifer_harness.classify import asset_type, split_by_type  # noqa: E402
 from conifer_harness.measures import OTHER, VOLATILITY, glossary, pct, return_measures, rows_for  # noqa: E402
 from conifer_harness.report import DISCLAIMER, TITLE, ReportContext, build_pdf, data_notes  # noqa: E402
@@ -293,36 +293,58 @@ def cas_page() -> None:
         return
     if SS.get("cas_flash"):
         st.success(SS.pop("cas_flash"))
-    with st.form("cas_form"):
-        file = st.file_uploader("CAS PDF (CAMS, KFintech, NSDL or CDSL)", type=["pdf"])
-        password = st.text_input(
-            "PDF password",
+    st.markdown(
+        "For the whole portfolio, add the **CAMS+KFintech** statement (mutual fund folios) and the "
+        "**NSDL or CDSL** statement (stocks, ETFs, funds in demat) together. Up to 3 statements."
+    )
+    files = st.file_uploader(
+        "CAS PDFs (CAMS, KFintech, NSDL or CDSL)", type=["pdf"], accept_multiple_files=True, key="cas_files"
+    )
+    passwords = [
+        st.text_input(
+            f"Password for {f.name}",
             type="password",
-            help="CAMS/KFintech: the password you chose. NSDL/CDSL: your PAN in capitals.",
+            key=f"cas_pw_{i}_{f.name}",
+            help="CAMS/KFintech: the password you chose. NSDL/CDSL: the PAN in capitals.",
         )
-        submitted = st.form_submit_button("Read statement", type="primary")
-    if submitted:
-        if not file:
-            st.error("Choose a PDF first.")
-        else:
-            try:
-                with st.spinner("Reading the statement…"):
-                    SS["cas_result"] = read_statement(file.getvalue(), password)
-                SS.pop("cas_saved", None)
-                SS.pop("cas_report", None)
-            except ValueError as exc:
-                SS.pop("cas_result", None)
-                st.error(str(exc))
-            finally:
-                del password
+        for i, f in enumerate(files or [])
+    ]
+    if st.button("Read statements", type="primary", key="cas_read"):
+        try:
+            with st.spinner("Reading the statements…"):
+                SS["cas_result"] = read_statements(
+                    [(f.name, f.getvalue(), pw) for f, pw in zip(files or [], passwords, strict=True)]
+                )
+            SS.pop("cas_saved", None)
+            SS.pop("cas_report", None)
+        except ValueError as exc:
+            SS.pop("cas_result", None)
+            st.error(str(exc))
+        finally:
+            del passwords
     result = SS.get("cas_result")
     if not result:
         return
 
     totals = summarise(result)
-    st.subheader(f"{result['source']} statement, values as of {result['statementDate'] or 'unknown date'}")
+    many = len(result.get("statements", [])) > 1
+    noun = "statements" if many else "statement"
+    st.subheader(f"{result['source']} {noun}, values as of {result['statementDate'] or 'unknown date'}")
     for w in result["warnings"]:
         st.warning(w)
+    if many:
+        st.markdown("#### What each statement holds")
+        st.dataframe(
+            pd.DataFrame(result["statements"]).rename(
+                columns={"source": "Statement", "date": "As of", "holdings": "Holdings", "value": "Value (₹)"}
+            ),
+            hide_index=True,
+            column_config={"Value (₹)": st.column_config.NumberColumn(format="%.0f")},
+        )
+        st.caption(
+            "Fund folios appear in both a CAMS and an NSDL/CDSL statement; they're counted once, from "
+            "the CAMS statement. Units in a demat account are added. The notes column says what was done."
+        )
     m = st.columns(4)
     m[0].metric("Matched", f"₹{totals.matched_value:,.0f}")
     m[1].metric("Needs a match", f"₹{totals.unmatched_value:,.0f}")
@@ -334,11 +356,13 @@ def cas_page() -> None:
     df = pd.DataFrame(result["holdings"])
     edited = (
         st.data_editor(
-            df[["included", "name", "isin", "kind", "variant", "group", "value"]],
-            disabled=["name", "isin", "kind", "variant", "group", "value"],
+            df[["included", "name", "isin", "kind", "variant", "group", "value", "sources", "note"]],
+            disabled=["name", "isin", "kind", "variant", "group", "value", "sources", "note"],
             hide_index=True,
             column_config={
                 "included": st.column_config.CheckboxColumn("Keep"),
+                "sources": st.column_config.TextColumn("From"),
+                "note": st.column_config.TextColumn("How it was counted"),
                 "value": st.column_config.NumberColumn("Value (₹)", format="%.2f"),
             },
             key="cas_editor",

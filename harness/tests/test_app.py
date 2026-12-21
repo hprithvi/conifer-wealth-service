@@ -157,10 +157,12 @@ def test_cas_result_saved_as_clients_current_portfolio(env):
     store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
     client = store.add_client("Client A")
     at = logged_in(page="Read a CAS")
-    at.session_state["cas_result"] = cas_flow.read_statement(b"%PDF-", "pw", reader=lambda d, p: CAMS)
+    at.session_state["cas_result"] = cas_flow.read_statements(
+        [("cams.pdf", b"%PDF-", "pw")], reader=lambda d, p: CAMS
+    )
     at.run()
     assert [m.value for m in at.metric] == ["₹173,000", "₹2,000", "₹0", "₹175,000"]
-    at.selectbox(key="un_u1").set_value(None).run()
+    at.selectbox(key="un_s1-u1").set_value(None).run()
     today = date.today().isoformat()
     assert f"Client A \u2013 {today} \u2013 CAS" in texts(at)  # the name it will be saved as
     [b for b in at.button if b.label.startswith("Save as")][0].click().run()
@@ -174,9 +176,11 @@ def test_cas_can_be_analysed_before_saving(env):
     db, _ = env
     PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com")).add_client("Client A")
     at = logged_in(page="Read a CAS")
-    at.session_state["cas_result"] = cas_flow.read_statement(b"%PDF-", "pw", reader=lambda d, p: CAMS)
+    at.session_state["cas_result"] = cas_flow.read_statements(
+        [("cams.pdf", b"%PDF-", "pw")], reader=lambda d, p: CAMS
+    )
     at.run()
-    at.selectbox(key="un_u1").set_value(None).run()
+    at.selectbox(key="un_s1-u1").set_value(None).run()
     at.button(key="cas_analyse").click().run()
     assert not at.exception
     heads = [s.value for s in at.subheader if s.value[:1].isdigit()]
