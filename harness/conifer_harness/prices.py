@@ -36,6 +36,7 @@ class PriceSource(Protocol):
     def names(self, isins: Iterable[str]) -> dict[str, Listing]: ...
     def resolve(self, isins: Iterable[str]) -> dict[str, str]: ...
     def closes(self, isins: Iterable[str], start: date) -> pd.DataFrame: ...
+    def date_range(self) -> tuple[date, date]: ...
 
 
 def read_only_connect(url: str) -> Any:  # pragma: no cover - needs a database
@@ -105,6 +106,11 @@ class PostgresPrices:
             (isins,),
         )
         return {r[0]: Listing(*r) for r in rows}
+
+    def date_range(self) -> tuple[date, date]:
+        """Earliest and latest end-of-day price in the database."""
+        (row,) = self._rows("select min(date), max(date) from price_history")
+        return row[0], row[1]
 
     def resolve(self, isins: Iterable[str]) -> dict[str, str]:
         """Map each ISIN to the ISIN its prices are stored under (itself when it has prices)."""
@@ -186,6 +192,9 @@ class FramePrices:
             if target in self.frame.columns:
                 out[i] = target
         return out
+
+    def date_range(self) -> tuple[date, date]:
+        return self.frame.index.min().date(), self.frame.index.max().date()
 
     def closes(self, isins: Iterable[str], start: date) -> pd.DataFrame:
         cols = [c for c in sorted(set(isins)) if c in self.frame.columns]

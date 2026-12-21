@@ -29,7 +29,7 @@ except ModuleNotFoundError:
 
 from datetime import date  # noqa: E402
 
-from conifer_harness import charts, services  # noqa: E402
+from conifer_harness import charts, landing, services  # noqa: E402
 from conifer_harness.analysis import (  # noqa: E402
     DEFAULT_HORIZON,
     PERCENTILE_ROWS,
@@ -94,9 +94,9 @@ def my_seed() -> int:
     return SS["seed"]
 
 
-# -- login ----------------------------------------------------------------------------------------
-def login_page() -> None:
-    st.title("Log in to Conifer")
+# -- landing and login ----------------------------------------------------------------------------
+def login_box() -> None:
+    st.subheader("Log in")
     if SS.get("flash"):
         st.info(SS.pop("flash"))
     email = st.text_input("Email", key="login_email", placeholder="you@example.com")
@@ -127,7 +127,92 @@ def login_page() -> None:
             for k in ("code_sent_at", "code_email", "login_code", "login_note"):
                 SS.pop(k, None)
             SS["session"], SS["last_active"] = session, time.time()
+            if SS.get("after_login"):
+                SS["page"] = SS.pop("after_login")
             st.rerun()
+
+
+@st.cache_resource(ttl=24 * 3600, show_spinner=False)
+def sample_report(day: str) -> dict | None:
+    """The landing page's sample report: a dummy portfolio, real prices, a fixed seed."""
+    try:
+        report = analyse_portfolio(
+            landing.SAMPLE_PORTFOLIO,
+            services.prices(),
+            label="Portfolio",
+            seed=landing.SAMPLE_SEED,
+            risk_free=services.risk_free().rate,
+        )
+        return _finish(
+            report, [landing.SAMPLE_LABEL], landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
+        )
+    except Exception:  # noqa: BLE001  (the landing page must load even if prices can't be read)
+        return None
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def price_dates(day: str) -> tuple[str, str] | None:
+    try:
+        first, last = services.prices().date_range()
+        return f"{first:%d %b %Y}", f"{last:%d %b %Y}"
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def landing_page() -> None:
+    st.title("Conifer Wealth")
+    st.markdown(f"#### {landing.TAGLINE}")
+    cols = st.columns(2)
+    for col, (title, text, page, button) in zip(cols, landing.PLUGS, strict=True):
+        with col.container(border=True):
+            st.subheader(title)
+            st.write(text)
+            if st.button(button, key=f"plug_{page}"):
+                SS["after_login"] = page
+                SS["flash"] = f"Log in to continue to {title.lower()}."
+    with st.container(border=True):
+        login_box()
+
+    today = date.today().isoformat()
+    why, what, sample, privacy, cas = st.tabs(
+        ["Why it matters", "What it does", "Sample report", "Data privacy", "How to get a CAS"]
+    )
+    with why:
+        st.markdown(landing.WHY)
+    with what:
+        st.markdown("\n".join(f"- {f}" for f in landing.FEATURES))
+    with sample:
+        st.info(
+            "This is a **dummy portfolio**, not a real client, analysed on real market prices with "
+            "exactly the same code as your own reports."
+        )
+        data = sample_report(today)
+        if data is None:
+            st.warning("The sample report couldn't be built right now; prices couldn't be read.")
+        else:
+            show_report(data, key="sample")
+    with privacy:
+        st.markdown("**What Conifer stores**")
+        st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_STORED))
+        st.markdown("**What Conifer never stores**")
+        st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_NOT_STORED))
+        st.markdown("**Also**")
+        st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_OTHER))
+    with cas:
+        st.caption("Screenshots for each step are coming soon.")
+        for title, (url, steps) in landing.CAS_STEPS.items():
+            st.markdown(f"**{title}**")
+            st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
+            st.markdown(f"[Open the official page]({url})")
+            # Placeholder: screenshots or a short GIF of these steps go here.
+
+    st.divider()
+    st.markdown(landing.methodology(services.risk_free().describe()))
+    dates = price_dates(today)
+    if dates:
+        st.markdown(landing.data_sources(*dates))
+    st.markdown(f"**Contact us:** [{landing.CONTACT_EMAIL}](mailto:{landing.CONTACT_EMAIL})")
+    st.caption(DISCLAIMER)
 
 
 # -- clients --------------------------------------------------------------------------------------
@@ -369,11 +454,17 @@ def _names_and_listings(isins: set[str], extra: dict[str, str] | None = None):
     return names, listings
 
 
-def _finish(report: Report, titles: list[str], client: str, extra_names: dict | None = None) -> dict:
+def _finish(
+    report: Report,
+    titles: list[str],
+    client: str,
+    extra_names: dict | None = None,
+    prepared_by: str | None = None,
+) -> dict:
     isins = set().union(*(set(a.saved) | set(a.weights) for a in report.portfolios))
     names, listings = _names_and_listings(isins, extra_names)
     rf = services.risk_free()
-    ctx = ReportContext(client, titles, names, listings, SS["session"].email, rf.describe())
+    ctx = ReportContext(client, titles, names, listings, prepared_by or SS["session"].email, rf.describe())
     return {"report": report, "ctx": ctx, "pdf": build_pdf(report, ctx)}
 
 
@@ -473,7 +564,7 @@ def compare_page() -> None:
         show_report(SS["cmp"])
 
 
-def _download(data: dict, where: str) -> None:
+def _download(data: dict, where: str) -> None:  # where: a unique key suffix
     r = data["report"]
     kind = "comparison" if r.is_comparison else "analysis"
     st.download_button(
@@ -506,7 +597,7 @@ def _show_table(df: pd.DataFrame, winners: list[int] | None = None, model_col: s
         st.dataframe(df, hide_index=True, use_container_width=True)
 
 
-def show_report(data: dict) -> None:
+def show_report(data: dict, key: str = "report") -> None:
     r: Report = data["report"]
     ctx: ReportContext = data["ctx"]
     st.divider()
@@ -519,7 +610,7 @@ def show_report(data: dict) -> None:
         f"Prepared by {ctx.prepared_by} · prices as of {r.prices_as_of} · "
         f"history {r.history_start} to {r.history_end} · engine {r.engine_version}"
     )
-    _download(data, "top")
+    _download(data, f"{key}_top")
     if r.is_comparison:
         st.caption("Green figures are where the model portfolio does better.")
     model_col = r.portfolios[1].label if r.is_comparison else None
@@ -551,13 +642,13 @@ def show_report(data: dict) -> None:
         c2.plotly_chart(
             charts.donut_ui(alloc, f"{a.label} allocation"),
             use_container_width=True,
-            key=f"donut_{a.label}_{id(r)}",
+            key=f"{key}_donut_{a.label}",
         )
 
     st.subheader("2. Volatility")
     df, win = _measure_frame(r, VOLATILITY)
     _show_table(df, win, model_col)
-    st.plotly_chart(charts.vol_gauge_ui(r), use_container_width=True, key=f"gauge_{id(r)}")
+    st.plotly_chart(charts.vol_gauge_ui(r), use_container_width=True, key=f"{key}_gauge")
 
     st.subheader("3. Other risk and return measures")
     df, win = _measure_frame(r, OTHER)
@@ -575,7 +666,7 @@ def show_report(data: dict) -> None:
         st.plotly_chart(
             charts.correlation_ui(a.correlation, ctx.names, title),
             use_container_width=True,
-            key=f"corr_{a.label}_{id(r)}",
+            key=f"{key}_corr_{a.label}",
         )
         st.caption(" · ".join(charts.correlation_key(a.correlation, ctx.names)))
 
@@ -618,9 +709,9 @@ def show_report(data: dict) -> None:
             hide_index=True,
             use_container_width=True,
         )
-    st.plotly_chart(charts.fan_ui(r), use_container_width=True, key=f"fan_{id(r)}")
-    st.plotly_chart(charts.histogram_ui(r), use_container_width=True, key=f"hist_{id(r)}")
-    st.plotly_chart(charts.bars_ui(r), use_container_width=True, key=f"bars_{id(r)}")
+    st.plotly_chart(charts.fan_ui(r), use_container_width=True, key=f"{key}_fan")
+    st.plotly_chart(charts.histogram_ui(r), use_container_width=True, key=f"{key}_hist")
+    st.plotly_chart(charts.bars_ui(r), use_container_width=True, key=f"{key}_bars")
 
     n = 5
     if r.is_comparison:
@@ -639,13 +730,13 @@ def show_report(data: dict) -> None:
         n += 1
     st.subheader(f"{n}. What these measures mean")
     st.markdown("\n".join(f"- **{term}**: {text}" for term, text in glossary(r, ctx.risk_free_text)))
-    _download(data, "bottom")
+    _download(data, f"{key}_bottom")
     st.caption(DISCLAIMER)
 
 
 # -- routing --------------------------------------------------------------------------------------
 if not keep_session_alive():
-    login_page()
+    landing_page()
 else:
     PAGES = {
         "Clients": clients_page,

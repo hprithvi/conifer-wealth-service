@@ -106,3 +106,11 @@ def test_record_run(db):
     rid = s.record_run(pid, None, sim, "2026-12-18", "0.2.0")
     run = db.rows["runs"][0]
     assert run["id"] == rid and run["seed"] == 7 and run["prices_as_of"] == "2026-12-18"
+
+
+@pytest.mark.parametrize("label", ["CAS ABCDE1234F", "for ravi@example.com", "Call 9876543210"])
+def test_portfolio_name_cannot_hold_personal_details(label):
+    from conifer_harness.store import check_label
+
+    with pytest.raises(StoreError, match="PAN, email address or phone number"):
+        check_label(label)

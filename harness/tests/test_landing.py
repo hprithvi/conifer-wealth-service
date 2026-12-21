@@ -1,0 +1,78 @@
+"""The landing page's privacy statements, checked against what the schema can actually hold."""
+
+import re
+from pathlib import Path
+
+from conifer_harness import landing
+
+DB = Path(__file__).parents[2] / "backend" / "conifer" / "db"
+CLIENT_TABLES = ("clients", "portfolios", "holdings", "runs", "user_settings")
+
+
+def columns() -> dict[str, set[str]]:
+    """Every column each client-data table can have, from create table and add column."""
+    sql = "\n".join(p.read_text() for p in sorted(DB.glob("*.sql")))
+    sql = re.sub(r"--[^\n]*", "", sql)
+    out: dict[str, set[str]] = {}
+    for m in re.finditer(r"create table if not exists (?:public\.)?(\w+) \((.*?)\n\);", sql, re.S):
+        cols = set()
+        for line in m.group(2).split(",\n"):
+            word = line.strip().split(" ")[0]
+            if word and word not in ("constraint", "primary", "unique", "check"):
+                cols.add(word)
+        out[m.group(1)] = cols
+    for m in re.finditer(r"alter table (?:public\.)?(\w+) add column if not exists (\w+)", sql):
+        out.setdefault(m.group(1), set()).add(m.group(2))
+    return {t: c for t, c in out.items() if t in CLIENT_TABLES}
+
+
+def test_holdings_store_only_isin_and_weight():
+    assert columns()["holdings"] == {"portfolio_id", "isin", "weight"}
+
+
+def test_no_table_can_hold_personal_or_statement_details():
+    forbidden = {
+        "pan",
+        "name",
+        "email",
+        "phone",
+        "address",
+        "folio",
+        "units",
+        "value",
+        "amount",
+        "password",
+        "file",
+        "dob",
+        "dp",
+        "demat",
+    }
+    for table, cols in columns().items():
+        bad = {c for c in cols if forbidden & set(c.split("_"))}
+        assert not bad, (table, bad)
+
+
+def test_client_tables_are_the_ones_described():
+    assert set(columns()) == set(CLIENT_TABLES)
+    assert columns()["clients"] >= {"nickname", "owner_id"}
+    assert "label" in columns()["portfolios"]
+
+
+def test_privacy_text_matches():
+    stored = " ".join(landing.PRIVACY_STORED)
+    assert "only its ISIN" in stored and "percentage weight" in stored
+    never = " ".join(landing.PRIVACY_NOT_STORED)
+    for item in ("CAS PDF", "password", "PAN", "units held", "rupee values"):
+        assert item in never
+
+
+def test_cas_reading_logs_nothing():
+    root = Path(__file__).parents[2]
+    for f in (root / "backend/conifer/ingest/cas.py", root / "harness/conifer_harness/cas_flow.py"):
+        src = f.read_text()
+        assert "logging" not in src and "print(" not in src and "open(" not in src, f
+
+
+def test_sample_portfolio_adds_up_and_is_labelled_dummy():
+    assert abs(sum(landing.SAMPLE_PORTFOLIO.values()) - 1) < 1e-9
+    assert "dummy" in landing.SAMPLE_LABEL.lower() and "dummy" in landing.SAMPLE_CLIENT.lower()

@@ -49,10 +49,36 @@ def texts(at) -> str:
     )
 
 
-def test_only_the_login_screen_without_a_session(env):
+def test_only_the_landing_page_without_a_session(env):
     at = app().run()
-    assert at.title[0].value == "Log in to Conifer"
+    assert not at.exception
+    assert at.title[0].value == "Conifer Wealth"
     assert not at.sidebar.radio  # no pages until logged in
+    assert [t.label for t in at.tabs] == [
+        "Why it matters",
+        "What it does",
+        "Sample report",
+        "Data privacy",
+        "How to get a CAS",
+    ]
+    page = texts(at)
+    assert "not just the sum of its parts" in page
+    assert "dummy portfolio" in page and "1. Components" in page  # the sample report, same code
+    assert len(at.get("download_button")) == 2  # sample PDF, top and bottom
+    assert "mailto:contact@coniferwealth.in" in page
+    assert "block bootstrap" in page and "RBI policy repo rate, 6.00%" in page
+    assert "Screenshots for each step are coming soon." in page
+
+
+def test_plug_leads_to_its_page_after_login(env):
+    at = app().run()
+    at.button(key="plug_Model portfolio").click().run()
+    assert "Log in to continue to playground." in texts(at)
+    at.text_input(key="login_email").set_value("a@example.com").run()
+    at.button(key="send_code").click().run()
+    at.text_input(key="login_code").set_value("123456")
+    at.button(key="verify_code").click().run()
+    assert at.sidebar.radio[0].value == "Model portfolio"
 
 
 def test_login_with_emailed_code(env):
@@ -95,7 +121,7 @@ def test_idle_session_is_logged_out(env):
     at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-x", "x@example.com")
     at.session_state["last_active"] = time.time() - 4000
     at.run()
-    assert at.title[0].value == "Log in to Conifer"
+    assert at.title[0].value == "Conifer Wealth"
     assert "inactivity" in texts(at)
     assert auth.signed_out == ["x@example.com"]
 
@@ -104,7 +130,7 @@ def test_log_out_button(env):
     _, auth = env
     at = logged_in()
     at.sidebar.button[0].click().run()
-    assert at.title[0].value == "Log in to Conifer"
+    assert at.title[0].value == "Conifer Wealth"
     assert auth.signed_out == ["test-adviser-1@example.com"]
 
 

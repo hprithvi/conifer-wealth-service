@@ -47,6 +47,15 @@ def check_nickname(nickname: str) -> str:
     return nickname
 
 
+def check_label(label: str) -> str:
+    label = " ".join(label.split())
+    if not 1 <= len(label) <= 80:
+        raise StoreError("Use a name of 1 to 80 characters.")
+    if PAN.search(label.upper()) or "@" in label or re.search(r"\d{10}", label):
+        raise StoreError("Portfolio names can't contain a PAN, email address or phone number.")
+    return label
+
+
 def round_weights(weights: dict[str, float]) -> dict[str, Decimal]:
     """Weights rounded to 8 places that still add up to exactly 1 (the largest absorbs the rest)."""
     if not weights:
@@ -112,9 +121,7 @@ class PortfolioStore:
     def save(self, label: str, kind: str, weights: dict[str, float], client_id: str | None = None) -> str:
         """Save a portfolio and its holdings. If the holdings can't be saved, the portfolio row is
         removed again so no empty portfolio is left behind."""
-        label = " ".join(label.split())
-        if not 1 <= len(label) <= 80:
-            raise StoreError("Use a name of 1 to 80 characters.")
+        label = check_label(label)
         if kind not in ("current", "model"):
             raise StoreError("Unknown portfolio kind.")
         if kind == "current" and not client_id:
