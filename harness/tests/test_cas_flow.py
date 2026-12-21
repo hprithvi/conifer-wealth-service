@@ -119,20 +119,15 @@ def test_nsdl_stocks_etfs_and_left_out_lines():
         "INF179K01CN1": "etf",
     }
     skipped = {s["kind"]: s["value"] for s in r["skipped"]}
-    assert skipped["bond"] == 10000.0 and skipped["nps"] == 25000.0
+    assert skipped == {"bond": 11000.0, "nps": 25000.0}  # bond includes the NCD held as a share
     assert any("summary" in w.lower() for w in r["warnings"])
     assert cas_flow.summarise(r).total == 17500 + 9000 + 6500 + 10000 + 25000 + 1000
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Finding: a debenture held in demat (known ISIN, outside the "
-    "analysis) is shown as 'needs a match' with no suggestions instead of being left out",
-)
 def test_known_debenture_in_demat_is_left_out_not_unmatched():
     r = read(NSDL)
     assert r["unmatched"] == []
-    assert {s["kind"]: s["value"] for s in r["skipped"]}.get("other") == 1000.0
+    assert {s["kind"]: s["value"] for s in r["skipped"]} == {"bond": 11000.0, "nps": 25000.0}
 
 
 @pytest.mark.parametrize("statement", [CAMS, NSDL])

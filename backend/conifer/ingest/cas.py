@@ -205,7 +205,12 @@ def parse_cas(data: bytes, password: str, master: InstrumentMaster,
                                               [_candidate(c) for c in cands]))
                 continue
         if inst is None:  # an ISIN we know is outside the analysis, or not in the database
-            if isin and isin.upper().startswith(("INE", "INF")):
+            outside = master.outside_kind(isin)
+            if outside == "bond":  # e.g. an NCD held as shares in a demat account
+                skipped_values["bond"].append(value)
+            elif outside:
+                other.append(value)
+            elif isin and isin.upper().startswith(("INE", "INF")):
                 unmatched.append(
                     UnmatchedOut(f"u{len(unmatched) + 1}", name or isin, round(value, 2), "no_match", [])
                 )

@@ -133,6 +133,19 @@ class InstrumentMaster:
             return classify_fund(isin, name, None)
         return None  # bonds, debentures, AIFs, government securities: outside the analysis
 
+    def outside_kind(self, isin: str | None) -> str | None:
+        """For an ISIN the database knows but the analysis leaves out: "bond" for debentures,
+        bonds and government securities, "other" for anything else. None if unknown."""
+        if not isin:
+            return None
+        row = self._db.execute("select type from isin where isin = ?", (isin.strip().upper(),)).fetchone()
+        if not row:
+            return None
+        kind = (row[0] or "").upper()
+        return (
+            "bond" if any(w in kind for w in ("DEBENTURE", "BOND", "GOVERNMENT", "G-SEC", "NCD")) else "other"
+        )
+
     def resolver(self) -> Resolver:
         """Fuzzy matcher over every fund scheme, for CAS lines that arrive without an ISIN."""
         if self._resolver is None:

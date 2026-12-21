@@ -197,3 +197,38 @@ def test_statement_with_nothing_held_is_empty(master):
     with pytest.raises(CasParseError) as e:
         run(cams(scheme("Sold", "INF879O01027", 0, close=0)), master)
     assert e.value.kind == CasError.EMPTY
+
+
+def test_debenture_held_as_demat_equity_is_left_out_as_a_bond(master):
+    acct = DematAccount(
+        name="Broker",
+        type="NSDL",
+        dp_id="IN300000",
+        client_id="00001111",
+        folios=0,
+        balance=Decimal(0),
+        owners=[DematOwner(name="Asha Rao", PAN="ABCDE1234F")],
+        equities=[
+            Equity(
+                name="HDFC BANK LTD",
+                isin="INE040A01034",
+                num_shares=Decimal(10),
+                price=Decimal(1750),
+                value=Decimal(17_500),
+            ),
+            Equity(
+                name="SOME BANK NCD 2030",
+                isin="INE001A07SC1",
+                num_shares=Decimal(1),
+                price=Decimal(1000),
+                value=Decimal(1_000),
+            ),
+        ],
+        mutual_funds=[],
+        bonds=[],
+    )
+    data = NSDLCASData(accounts=[acct], statement_period=PERIOD, investor_info=INVESTOR, file_type="NSDL")
+    r = run(data, master)
+    assert [h.isin for h in r.holdings] == ["INE040A01034"]
+    assert r.unmatched == []
+    assert {s.kind: s.value for s in r.skipped} == {"bond": 1_000}
