@@ -70,7 +70,10 @@ def donut_ui(weights: dict[str, float], title: str) -> go.Figure:
         )
     )
     fig.update_layout(
-        title=title, height=380, margin={"t": 50, "b": 10, "l": 10, "r": 10}, legend={"font": {"size": 11}}
+        title=title,
+        height=440,
+        margin={"t": 50, "b": 10, "l": 10, "r": 10},
+        legend={"orientation": "h", "y": -0.05, "x": 0, "font": {"size": 11}},
     )
     return fig
 
@@ -162,7 +165,7 @@ def correlation_ui(corr: pd.DataFrame, names: dict[str, str], title: str) -> go.
             hovertext=[[f"{names.get(r, r)} vs {names.get(c, c)}" for c in corr.columns] for r in corr.index],
         )
     )
-    fig.update_layout(title=title, height=360, margin={"t": 50, "b": 10})
+    fig.update_layout(title=title, height=360, margin={"t": 50, "b": 10}, yaxis={"autorange": "reversed"})
     return fig
 
 
@@ -208,12 +211,12 @@ def fan_ui(report: Report) -> go.Figure:
                         y=path * 100,
                         mode="lines",
                         line={"width": 0.6, "color": c},
-                        opacity=0.18,
+                        opacity=0.35,
                         showlegend=False,
                         hoverinfo="skip",
                     )
                 )
-        for lo, hi, op, name in ((5, 95, 0.15, "5-95%"), (25, 75, 0.3, "25-75%")):
+        for lo, hi, op, name in ((5, 95, 0.22, "5-95%"), (25, 75, 0.45, "25-75%")):
             fig.add_trace(
                 go.Scatter(
                     x=x,
@@ -295,12 +298,19 @@ def histogram_ui(report: Report) -> go.Figure:
         )
     if not report.is_comparison:
         h = report.current.horizons[report.horizon_months]
-        for label, color in (("Bottom 10%", "#C62828"), ("Median", "#2E7D32"), ("Top 20%", "#1565C0")):
-            fig.add_vline(
-                x=h[label] * 100,
-                line_dash="dash",
-                line_color=color,
-                annotation_text=f"{label}: {h[label]:+.1%}",
+        marks = (("Bottom 10%", "#E57373"), ("Median", "#66BB6A"), ("Top 20%", "#64B5F6"))
+        for k, (label, color) in enumerate(marks):
+            x = h[label] * 100
+            fig.add_vline(x=x, line_dash="dash", line_color=color)
+            fig.add_annotation(  # staggered so the three labels never overlap
+                x=x,
+                y=1.0 - 0.09 * k,
+                yref="paper",
+                text=f"{label}: {h[label]:+.1%}",
+                showarrow=False,
+                xanchor="left",
+                xshift=4,
+                font={"color": color},
             )
     fig.update_layout(
         barmode="overlay",

@@ -155,7 +155,9 @@ def test_each_adviser_has_one_fixed_hidden_seed(cfg, advisers):
         with pytest.raises(RestError):  # nobody can read or change the table directly
             a["rest"].select("user_settings")
         with pytest.raises(RestError):
-            a["rest"].update("user_settings", {"user_id": f"eq.{a['session'].user_id}"}, {"simulation_seed": 1})
+            a["rest"].update(
+                "user_settings", {"user_id": f"eq.{a['session'].user_id}"}, {"simulation_seed": 1}
+            )
     anon = httpx.post(
         f"{cfg.supabase_url}/rest/v1/rpc/my_simulation_seed",
         headers={"apikey": cfg.supabase_anon_key.get_secret_value()},

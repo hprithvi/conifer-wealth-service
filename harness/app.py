@@ -42,11 +42,12 @@ from conifer_harness.analysis import (  # noqa: E402
 from conifer_harness.cas_flow import read_statement, summarise, values_by_isin  # noqa: E402
 from conifer_harness.classify import asset_type, split_by_type  # noqa: E402
 from conifer_harness.measures import OTHER, VOLATILITY, glossary, pct, return_measures, rows_for  # noqa: E402
-from conifer_harness.report import DISCLAIMER, TITLE, ReportContext, build_pdf  # noqa: E402
+from conifer_harness.report import DISCLAIMER, TITLE, ReportContext, build_pdf, data_notes  # noqa: E402
 from conifer_harness.store import StoreError, prefixed_label  # noqa: E402
 from conifer_harness.supa import AuthError  # noqa: E402
 
 RESEND_COOLDOWN = 60
+BETTER_STYLE = "background-color: #C6EFCE; color: #0B3D1E; font-weight: 600"  # model does better
 SS = st.session_state
 
 st.set_page_config(page_title="Conifer test harness", page_icon="🌲", layout="wide")
@@ -498,7 +499,7 @@ def _show_table(df: pd.DataFrame, winners: list[int] | None = None, model_col: s
         def paint(col):
             if col.name != model_col:
                 return [""] * len(col)
-            return ["background-color: #C6EFCE; font-weight: 600" if w == 1 else "" for w in winners]
+            return [BETTER_STYLE if w == 1 else "" for w in winners]
 
         st.dataframe(df.style.apply(paint), hide_index=True, use_container_width=True)
     else:
@@ -599,10 +600,7 @@ def show_report(data: dict) -> None:
             if not col.name.startswith(r.portfolios[1].label + " "):
                 return [""] * len(col)
             m = int(col.name.split()[-2])
-            return [
-                "background-color: #C6EFCE; font-weight: 600" if win_at[(o, m)] == 1 else ""
-                for o in df["Outcome"]
-            ]
+            return [BETTER_STYLE if win_at[(o, m)] == 1 else "" for o in df["Outcome"]]
 
         st.dataframe(df.style.apply(paint), hide_index=True, use_container_width=True)
     else:
@@ -633,17 +631,10 @@ def show_report(data: dict) -> None:
         if r.worse_on:
             st.markdown("Where the current portfolio does better: " + ", ".join(r.worse_on) + ".")
         n = 6
-    notes = []
-    for a in r.portfolios:
-        prefix = f"{a.label}: " if r.is_comparison else ""
-        notes += [
-            f"{prefix}{ctx.names.get(e.isin, e.isin)} ({pct(e.weight)}) left out: {e.reason}"
-            for e in a.excluded
-        ]
-        notes += [prefix + w for w in a.warnings]
+    notes = data_notes(r, ctx.names)
     if notes:
         st.subheader(f"{n}. Data notes")
-        for x in dict.fromkeys(notes):
+        for x in notes:
             st.warning(x)
         n += 1
     st.subheader(f"{n}. What these measures mean")

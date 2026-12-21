@@ -11,6 +11,7 @@ the holdings' weights.
 from __future__ import annotations
 
 import io
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -49,6 +50,25 @@ def latin1(text: str) -> str:
         text = text.replace(a, b)
     text = unicodedata.normalize("NFKD", text)
     return text.encode("latin-1", "ignore").decode("latin-1")
+
+
+_ISIN_PREFIX = re.compile(r"^(IN[A-Z0-9]{10}): ")
+
+
+def readable_note(note: str, names: dict[str, str]) -> str:
+    """'INE040A01034: prices before ...' -> 'HDFC Bank Limited: prices before ...'."""
+    return _ISIN_PREFIX.sub(lambda m: f"{names.get(m.group(1), m.group(1))}: ", note)
+
+
+def data_notes(report: Report, names: dict[str, str]) -> list[str]:
+    notes = []
+    for a in report.portfolios:
+        prefix = f"{a.label}: " if report.is_comparison else ""
+        notes += [
+            f"{prefix}{names.get(e.isin, e.isin)} ({pct(e.weight)}) left out: {e.reason}" for e in a.excluded
+        ]
+        notes += [prefix + readable_note(w, names) for w in a.warnings]
+    return list(dict.fromkeys(notes))
 
 
 @dataclass
@@ -234,18 +254,11 @@ def _comparison(pdf: FPDF, report: Report) -> None:
 
 
 def _notes(pdf: FPDF, report: Report, ctx: ReportContext, number: int) -> None:
-    notes = []
-    for a in report.portfolios:
-        prefix = f"{a.label}: " if report.is_comparison else ""
-        notes += [
-            f"{prefix}{ctx.names.get(e.isin, e.isin)} ({pct(e.weight)}) left out: {e.reason}"
-            for e in a.excluded
-        ]
-        notes += [prefix + w for w in a.warnings]
+    notes = data_notes(report, ctx.names)
     if not notes:
         return
     _heading(pdf, f"{number}. Data notes")
-    for n in dict.fromkeys(notes):
+    for n in notes:
         _para(pdf, "- " + n, 8)
 
 

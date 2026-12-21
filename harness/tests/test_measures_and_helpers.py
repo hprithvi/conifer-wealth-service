@@ -131,3 +131,13 @@ def test_saved_names_get_client_and_date_prefix():
     assert prefixed_label("Balanced", None, today) == "2026-12-22 \u2013 Balanced"
     assert prefixed_label("  ", "Ravi", today) == "Ravi \u2013 2026-12-22"
     assert len(prefixed_label("x" * 200, "A" * 40, today)) <= 80
+
+
+def test_data_notes_name_the_holding_not_the_isin():
+    from conifer_harness.report import readable_note
+
+    names = {"INE040A01034": "HDFC Bank Limited"}
+    assert readable_note("INE040A01034: prices before 2025-08-26 scaled", names) == (
+        "HDFC Bank Limited: prices before 2025-08-26 scaled"
+    )
+    assert readable_note("Only one holding: x", names) == "Only one holding: x"
