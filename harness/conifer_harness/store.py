@@ -1,0 +1,152 @@
+"""An adviser's clients and saved portfolios, through Supabase as the logged-in adviser.
+
+Row-level security in the database is what keeps advisers apart; this module never filters by
+owner itself, so a test that sees another adviser's row is a real security failure.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from decimal import ROUND_HALF_EVEN, Decimal
+
+from conifer_harness.supa import Rest, RestError
+
+PAN = re.compile(r"[A-Z]{5}[0-9]{4}[A-Z]")
+WEIGHT_PLACES = Decimal("0.00000001")  # holdings.weight is numeric(9, 8)
+
+
+class StoreError(Exception):
+    """A save or load failed. The message is safe to show."""
+
+
+@dataclass(frozen=True)
+class Client:
+    id: str
+    nickname: str
+
+
+@dataclass(frozen=True)
+class Portfolio:
+    id: str
+    label: str
+    kind: str  # "current" | "model"
+    client_id: str | None
+    created_at: str
+
+
+def check_nickname(nickname: str) -> str:
+    nickname = " ".join(nickname.split())
+    if not 1 <= len(nickname) <= 40:
+        raise StoreError("Use a nickname of 1 to 40 characters.")
+    if PAN.search(nickname.upper()):
+        raise StoreError("That looks like a PAN. Use a nickname instead; no PAN is stored.")
+    if "@" in nickname or re.search(r"\d{10}", nickname):
+        raise StoreError("Use a nickname, not an email address or phone number.")
+    return nickname
+
+
+def round_weights(weights: dict[str, float]) -> dict[str, Decimal]:
+    """Weights rounded to 8 places that still add up to exactly 1 (the largest absorbs the rest)."""
+    if not weights:
+        raise StoreError("The portfolio has no holdings.")
+    if any(w <= 0 for w in weights.values()):
+        raise StoreError("Every weight must be above zero.")
+    total = sum(weights.values())
+    out = {k: (Decimal(str(v / total))).quantize(WEIGHT_PLACES, ROUND_HALF_EVEN) for k, v in weights.items()}
+    top = max(out, key=lambda k: out[k])
+    out[top] += Decimal(1) - sum(out.values())
+    if any(w <= 0 for w in out.values()):
+        raise StoreError("A holding is too small to save (below 0.000001%).")
+    return out
+
+
+class PortfolioStore:
+    def __init__(self, rest: Rest):
+        self.rest = rest
+
+    # -- clients ------------------------------------------------------------------------------
+    def clients(self) -> list[Client]:
+        rows = self.rest.select("clients", {"order": "nickname.asc"})
+        return [Client(r["id"], r["nickname"]) for r in rows]
+
+    def add_client(self, nickname: str) -> Client:
+        nickname = check_nickname(nickname)
+        try:
+            row = self.rest.insert("clients", {"nickname": nickname})[0]
+        except RestError as exc:
+            if exc.status == 409:
+                raise StoreError(f"You already have a client called {nickname}.") from None
+            raise StoreError(f"Couldn't add the client ({exc.status}).") from None
+        return Client(row["id"], row["nickname"])
+
+    def delete_client(self, client_id: str) -> int:
+        return len(self.rest.delete("clients", {"id": f"eq.{client_id}"}))
+
+    # -- portfolios ---------------------------------------------------------------------------
+    def portfolios(self, kind: str | None = None, client_id: str | None = None) -> list[Portfolio]:
+        params = {"order": "created_at.desc"}
+        if kind:
+            params["kind"] = f"eq.{kind}"
+        if client_id:
+            params["client_id"] = f"eq.{client_id}"
+        return [
+            Portfolio(r["id"], r["label"], r["kind"], r.get("client_id"), r["created_at"])
+            for r in self.rest.select("portfolios", params)
+        ]
+
+    def save(self, label: str, kind: str, weights: dict[str, float], client_id: str | None = None) -> str:
+        """Save a portfolio and its holdings. If the holdings can't be saved, the portfolio row is
+        removed again so no empty portfolio is left behind."""
+        label = " ".join(label.split())
+        if not 1 <= len(label) <= 80:
+            raise StoreError("Use a name of 1 to 80 characters.")
+        if kind not in ("current", "model"):
+            raise StoreError("Unknown portfolio kind.")
+        if kind == "current" and not client_id:
+            raise StoreError("Pick the client this portfolio belongs to.")
+        bad = [i for i in weights if not re.fullmatch(r"IN[A-Z0-9]{10}", i)]
+        if bad:
+            raise StoreError(f"Not valid ISINs: {', '.join(bad[:3])}")
+        rounded = round_weights(weights)
+        try:
+            row = self.rest.insert("portfolios", {"label": label, "kind": kind, "client_id": client_id})[0]
+        except RestError as exc:
+            raise StoreError(f"Couldn't save the portfolio ({exc.status}).") from None
+        try:
+            self.rest.insert(
+                "holdings",
+                [{"portfolio_id": row["id"], "isin": i, "weight": str(w)} for i, w in rounded.items()],
+            )
+        except RestError as exc:
+            self.rest.delete("portfolios", {"id": f"eq.{row['id']}"})
+            raise StoreError(f"Couldn't save the holdings ({exc.status}); nothing was saved.") from None
+        return row["id"]
+
+    def holdings(self, portfolio_id: str) -> dict[str, float]:
+        rows = self.rest.select("holdings", {"portfolio_id": f"eq.{portfolio_id}"})
+        return {r["isin"]: float(r["weight"]) for r in rows}
+
+    def delete_portfolio(self, portfolio_id: str) -> int:
+        return len(self.rest.delete("portfolios", {"id": f"eq.{portfolio_id}"}))
+
+    # -- runs ---------------------------------------------------------------------------------
+    def record_run(
+        self, portfolio_id: str, compared_with: str | None, sim: dict, prices_as_of: str, engine_version: str
+    ) -> str:
+        row = self.rest.insert(
+            "runs",
+            {
+                "portfolio_id": portfolio_id,
+                "compared_with": compared_with,
+                "horizon_months": sim["horizon_months"],
+                "simulations": sim["simulations"],
+                "block_days": sim["block_days"],
+                "seed": sim["seed"],
+                "history_start": sim["history_start"],
+                "history_end": sim["history_end"],
+                "prices_as_of": prices_as_of,
+                "engine_version": engine_version,
+            },
+        )[0]
+        return row["id"]

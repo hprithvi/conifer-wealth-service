@@ -1,0 +1,187 @@
+"""The Streamlit app, driven like a user would, against in-memory fakes of Supabase."""
+
+import time
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from conifer_harness import cas_flow, services
+from conifer_harness.store import PortfolioStore
+from conifer_harness.supa import Session
+from tests.fakes import FakeAuth, FakeDb, FakeRest
+from tests.test_cas_flow import CAMS
+
+APP = str(Path(__file__).parents[1] / "app.py")
+
+
+@pytest.fixture
+def env(monkeypatch, prices, master):
+    db, auth = FakeDb(), FakeAuth()
+    monkeypatch.setattr(services, "auth", lambda: auth)
+    monkeypatch.setattr(services, "store", lambda s: PortfolioStore(FakeRest(db, s.user_id)))
+    monkeypatch.setattr(services, "prices", lambda: prices)
+    monkeypatch.setattr(services, "idle_timeout_seconds", lambda: 3600)
+    monkeypatch.setattr(services, "risk_free_rate", lambda: 0.065)
+    monkeypatch.setattr(cas_flow, "get_master", lambda: master)
+    return db, auth
+
+
+def app() -> AppTest:
+    return AppTest.from_file(APP, default_timeout=60)
+
+
+def logged_in(email="test-adviser-1@example.com", page="Clients") -> AppTest:
+    at = app()
+    at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-" + email, email)
+    at.session_state["last_active"] = time.time()
+    at.session_state["page"] = page
+    return at.run()
+
+
+def texts(at) -> str:
+    return " ".join(
+        str(e.value)
+        for kind in ("markdown", "success", "error", "info", "warning", "caption", "title", "subheader")
+        for e in getattr(at, kind)
+    )
+
+
+def test_only_the_login_screen_without_a_session(env):
+    at = app().run()
+    assert at.title[0].value == "Log in to Conifer"
+    assert not at.sidebar.radio  # no pages until logged in
+
+
+def test_login_with_emailed_code(env):
+    _, auth = env
+    at = app().run()
+    at.text_input(key="login_email").set_value("New.Adviser@example.com")
+    at.button(key="send_code").click().run()
+    assert auth.sent == ["new.adviser@example.com"]
+    assert "Code sent" in texts(at)
+    at.text_input(key="login_code").set_value("000000")
+    at.button(key="verify_code").click().run()
+    assert "wrong or has expired" in texts(at)
+    at.text_input(key="login_code").set_value(FakeAuth.CODE)
+    at.button(key="verify_code").click().run()
+    assert "Logged in as **new.adviser@example.com**" in " ".join(m.value for m in at.sidebar.markdown)
+    assert at.title[0].value == "Clients"
+
+
+def test_resend_is_blocked_for_a_minute(env):
+    at = app().run()
+    at.text_input(key="login_email").set_value("a@example.com")
+    at.button(key="send_code").click().run()
+    assert at.button(key="send_code").disabled
+
+
+def test_idle_session_is_logged_out(env):
+    _, auth = env
+    at = app()
+    at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-x", "x@example.com")
+    at.session_state["last_active"] = time.time() - 4000
+    at.run()
+    assert at.title[0].value == "Log in to Conifer"
+    assert "inactivity" in texts(at)
+    assert auth.signed_out == ["x@example.com"]
+
+
+def test_log_out_button(env):
+    _, auth = env
+    at = logged_in()
+    at.sidebar.button[0].click().run()
+    assert at.title[0].value == "Log in to Conifer"
+    assert auth.signed_out == ["test-adviser-1@example.com"]
+
+
+def test_add_client_and_reject_a_pan(env):
+    at = logged_in()
+    at.text_input[0].set_value("Client A")
+    at.button[0].click().run()
+    assert "Added Client A" in texts(at)
+    at.text_input[0].set_value("ABCDE1234F")
+    at.button[0].click().run()
+    assert "looks like a PAN" in texts(at)
+    assert [e.label for e in at.expander] == ["Client A · 0 saved portfolio(s)"]
+
+
+def test_cas_result_saved_as_clients_current_portfolio(env):
+    db, _ = env
+    store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
+    client = store.add_client("Client A")
+    at = logged_in(page="Read a CAS")
+    at.session_state["cas_result"] = cas_flow.read_statement(b"%PDF-", "pw", reader=lambda d, p: CAMS)
+    at.run()
+    assert [m.value for m in at.metric] == ["₹173,000", "₹2,000", "₹0", "₹175,000"]
+    at.selectbox(key="un_u1").set_value(None).run()
+    [b for b in at.button if b.label.startswith("Save as")][0].click().run()
+    assert "Saved 2 holdings for Client A" in texts(at)
+    [p] = store.portfolios(kind="current", client_id=client.id)
+    assert store.holdings(p.id).keys() == {"INF879O01027", "INF200K01T51"}
+
+
+def test_model_saved_when_weights_add_to_100(env):
+    db, _ = env
+    at = logged_in(page="Model portfolio")
+    at.session_state["model_picks"] = {
+        "INF879O01027": {"isin": "INF879O01027", "name": "PPFAS", "weight": 60.0},
+        "INF179K01CN1": {"isin": "INF179K01CN1", "name": "Gold", "weight": 40.0},
+    }
+    at.run()
+    assert "Total: 100.00%" in texts(at)
+    at.text_input(key="model_label").set_value("Balanced")
+    [b for b in at.button if b.label == "Save model portfolio"][0].click().run()
+    assert "Model saved" in texts(at)
+    store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
+    [m] = store.portfolios(kind="model")
+    assert m.client_id is None and store.holdings(m.id) == pytest.approx(
+        {"INF879O01027": 0.6, "INF179K01CN1": 0.4}
+    )
+
+
+def test_model_refused_when_weights_dont_add_up(env):
+    at = logged_in(page="Model portfolio")
+    at.session_state["model_picks"] = {
+        "INF879O01027": {"isin": "INF879O01027", "name": "PPFAS", "weight": 50.0}
+    }
+    at.run()
+    at.text_input(key="model_label").set_value("Half")
+    [b for b in at.button if b.label == "Save model portfolio"][0].click().run()
+    assert "add up to 100%" in texts(at)
+
+
+def test_search_adds_a_holding(env):
+    at = logged_in(page="Model portfolio")
+    at.text_input[0].set_value("gold").run()
+    [b for b in at.button if b.key == "add_INF179K01CN1"][0].click().run()
+    assert "INF179K01CN1" in at.session_state["model_picks"]
+
+
+def test_compare_and_download_pdf(env):
+    db, _ = env
+    store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
+    c = store.add_client("Client A")
+    store.save("CAS Nov", "current", {"INF879O01027": 0.6, "INE040A01034": 0.4}, c.id)
+    store.save("Balanced", "model", {"INF879O01027": 0.4, "INF179K01CN1": 0.3, "INE009A01021": 0.3})
+    at = logged_in(page="Compare")
+    at.text_input(key="cmp_seed").set_value("123")
+    at.selectbox(key="cmp_sims").set_value(2_000)
+    [b for b in at.button if b.label == "Run comparison"][0].click().run()
+    assert "This is analysis, not investment advice." in texts(at)
+    assert "seed 123" in texts(at)
+    assert at.table[0].value.loc["Spread"].tolist()
+    downloads = at.get("download_button")
+    assert downloads and downloads[0].proto.label == "Download PDF report"
+    assert len(db.rows["runs"]) == 1 and db.rows["runs"][0]["seed"] == 123
+
+
+def test_another_adviser_sees_none_of_it(env):
+    db, _ = env
+    a = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
+    c = a.add_client("Client A")
+    a.save("CAS", "current", {"INF879O01027": 1.0}, c.id)
+    at = logged_in("test-adviser-2@example.com")
+    assert "No clients yet." in texts(at)
+    at = logged_in("test-adviser-2@example.com", page="Compare")
+    assert "Add a client on the Clients page first." in texts(at)
