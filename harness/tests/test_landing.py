@@ -76,3 +76,11 @@ def test_cas_reading_logs_nothing():
 def test_sample_portfolio_adds_up_and_is_labelled_dummy():
     assert abs(sum(landing.SAMPLE_PORTFOLIO.values()) - 1) < 1e-9
     assert "dummy" in landing.SAMPLE_LABEL.lower() and "dummy" in landing.SAMPLE_CLIENT.lower()
+
+
+def test_cas_screenshots_exist_and_are_small():
+    folder = Path(__file__).parents[1] / "static" / "cas"
+    for section, images in landing.CAS_IMAGES.items():
+        assert section in landing.CAS_STEPS
+        for name, _ in images:
+            assert (folder / name).stat().st_size < 400_000

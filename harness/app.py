@@ -30,6 +30,8 @@ except ModuleNotFoundError:
 from datetime import date  # noqa: E402
 
 from conifer_harness import charts, landing, services  # noqa: E402
+
+CAS_IMAGE_DIR = Path(__file__).parent / "static" / "cas"
 from conifer_harness.analysis import (  # noqa: E402
     DEFAULT_HORIZON,
     PERCENTILE_ROWS,
@@ -208,13 +210,16 @@ def landing_page() -> None:
         st.markdown("**Also**")
         st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_OTHER))
     with cas:
-        st.caption("Screenshots for each step are coming soon.")
-        # Placeholder: a short GIF or screenshots of the CAMS and KFintech steps go here.
         for title, (url, steps) in landing.CAS_STEPS.items():
             st.markdown(f"**{title}**")
             st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
             st.markdown(f"[Open the official page]({url})")
-            # Placeholder: screenshots or a short GIF of these steps go here.
+            images = landing.CAS_IMAGES.get(title)
+            if images:
+                for name, caption in images:
+                    st.image(str(CAS_IMAGE_DIR / name), caption=caption)
+            else:
+                st.caption("Screenshots for these steps are coming soon.")
 
     st.divider()
     st.markdown(landing.methodology(services.risk_free().describe()))

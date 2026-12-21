@@ -70,7 +70,8 @@ def test_only_the_landing_page_without_a_session(env):
     assert [b.proto.url for b in at.get("link_button")] == ["mailto:contact@coniferwealth.in"]
     assert "never stores a client's name, PAN" in page
     assert "block bootstrap" in page and "RBI policy repo rate, 6.00%" in page
-    assert "Screenshots for each step are coming soon." in page
+    assert "Screenshots for these steps are coming soon." in page  # KFintech, NSDL, CDSL
+    assert len(at.get("image")) == 2  # the CAMS screenshots
 
 
 def test_plug_leads_to_its_page_after_login(env):

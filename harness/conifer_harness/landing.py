@@ -103,15 +103,16 @@ PRIVACY_OTHER = [
 
 CAS_STEPS = {
     "Mutual funds: CAMS (covers funds serviced by CAMS and KFintech)": (
-        "https://www.camsonline.com/Investors/Statements/Consolidated-Account-Statement",
+        "https://www.camsonline.com/Investors/Statements",
         [
-            "Open the CAMS Consolidated Account Statement page (link below).",
-            "Choose **CAS - CAMS + KFintech**, statement type **Detailed**, and the period "
-            "(for current holdings, **Specific period** up to today works).",
-            "Choose **With zero balance folios: No**.",
-            "Enter the investor's PAN and the email address registered with their folios.",
-            "Set a password for the PDF (you'll need it here) and submit.",
-            "The statement arrives by email as a password-protected PDF, usually within minutes.",
+            "Go to camsonline.com, then **MF Investors** and **Statements** (link below).",
+            "Select **CAS - CAMS+KFintech**.",
+            "Statement type: **Summary**. That's all Conifer needs: current holdings and values.",
+            "As on: **today's date**.",
+            "Folio listing: **Without zero balance folios**.",
+            "Enter the investor's **registered email address**. PAN is optional.",
+            "**Set a password** of your choice. You'll type it here to open the statement.",
+            "Click **Submit**. The PDF arrives by email, usually within minutes.",
         ],
     ),
     "Mutual funds: KFintech": (
@@ -142,6 +143,17 @@ CAS_STEPS = {
             "The PDF password is the investor's PAN in capitals.",
         ],
     ),
+}
+
+# Screenshots shown under a section's steps, from harness/static/cas/.
+CAS_IMAGES = {
+    "Mutual funds: CAMS (covers funds serviced by CAMS and KFintech)": [
+        ("cams-1-statements.jpg", "On camsonline.com > Statements, select CAS - CAMS+KFintech."),
+        (
+            "cams-2-form.jpg",
+            "Choose Summary, today's date, without zero balance folios; enter the email and set a password.",
+        ),
+    ],
 }
 
 CONTACT_EMAIL = "contact@coniferwealth.in"
