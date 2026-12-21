@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -72,3 +73,30 @@ def test_history_dates_recorded(returns, weights):
     r = simulate(portfolio_daily_returns(returns, weights), 12, 1_000, seed=1)
     assert r.history_start == str(returns.index[0].date())
     assert r.history_end == str(returns.index[-1].date())
+
+
+def test_detail_agrees_with_simulate_for_the_same_seed():
+    from conifer.engine.simulation import simulate_detail
+
+    idx = pd.bdate_range("2022-01-03", periods=600)
+    rets = pd.Series(np.random.default_rng(7).normal(0.0004, 0.01, 600), index=idx)
+    plain = simulate(rets, 12, 1_000, seed=99)
+    d = simulate_detail(rets, 12, 1_000, seed=99, sample_paths=5)
+    assert d.summary == plain
+    assert d.bands[50].shape == (12 * 21 + 1,) and d.bands[50][0] == 0.0
+    assert d.sample_paths.shape == (5, 12 * 21 + 1)
+    assert np.allclose(d.sample_paths[:, -1], d.finals[:5], atol=1e-5)
+    assert d.bands[5][-1] <= d.bands[25][-1] <= d.bands[50][-1] <= d.bands[75][-1] <= d.bands[95][-1]
+    assert d.percentile(10) == pytest.approx(plain.p10)
+
+
+def test_detail_rejects_bad_inputs():
+    from conifer.engine.simulation import simulate_detail
+
+    rets = pd.Series([0.001] * 100, index=pd.bdate_range("2024-01-01", periods=100))
+    with pytest.raises(ValueError):
+        simulate_detail(rets, 0)
+    with pytest.raises(ValueError):
+        simulate_detail(rets, 12, simulations=10)
+    with pytest.raises(ValueError):
+        simulate_detail(rets[:10], 12)

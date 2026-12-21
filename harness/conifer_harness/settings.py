@@ -25,7 +25,9 @@ class HarnessSettings(BaseSettings):
     prices_database_url: SecretStr
 
     session_idle_timeout_seconds: int = Field(3600, ge=300)
-    risk_free_rate_annual: float = Field(0.065, ge=0, le=0.25)
+    # Fallback when rbi.org.in can't be read: the RBI policy repo rate and the date it was checked.
+    repo_rate_fallback: float = Field(0.06, ge=0, le=0.25)
+    repo_rate_fallback_as_of: str = "2026-12-21"
     test_user_domain: str = "example.com"
     # False: only invited addresses get a code (see scripts/invite_testers.py).
     allow_signup: bool = False

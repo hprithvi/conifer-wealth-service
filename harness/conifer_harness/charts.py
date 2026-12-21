@@ -1,0 +1,395 @@
+"""Charts for the report: Plotly figures for the screen, matplotlib PNGs for the PDF.
+
+Both are drawn from the same data so the screen and the PDF show the same picture.
+"""
+
+from __future__ import annotations
+
+import io
+import string
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+import plotly.graph_objects as go  # noqa: E402
+
+from conifer_harness.analysis import TABLE_HORIZONS, Report  # noqa: E402
+
+TRADING_DAYS_PER_MONTH = 21
+COLORS = ["#3B6EA5", "#2E8B57"]  # current (or the single portfolio), model
+PIE = [
+    "#8DD3C7",
+    "#FFFFB3",
+    "#BEBADA",
+    "#FB8072",
+    "#80B1D3",
+    "#FDB462",
+    "#B3DE69",
+    "#FCCDE5",
+    "#D9D9D9",
+    "#BC80BD",
+    "#CCEBC5",
+    "#FFED6F",
+]
+VOL_BANDS = [(0, 15, "#C8E6C9", "Low"), (15, 25, "#FFF59D", "Moderate"), (25, 50, "#FFCDD2", "High")]
+BAR_ROWS = ["Bottom 10%", "Median", "Top 20%", "Mean"]
+
+
+def short(name: str, n: int = 38) -> str:
+    return name if len(name) <= n else name[: n - 1] + "\u2026"
+
+
+def letters(n: int) -> list[str]:
+    return list(string.ascii_uppercase[:n])
+
+
+def _png(fig) -> bytes:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=160, bbox_inches="tight")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def _fan_x(fan) -> np.ndarray:
+    return np.arange(fan.bands[50].shape[0]) / TRADING_DAYS_PER_MONTH
+
+
+# -- allocation -----------------------------------------------------------------------------------
+def donut_ui(weights: dict[str, float], title: str) -> go.Figure:
+    fig = go.Figure(
+        go.Pie(
+            labels=list(weights),
+            values=list(weights.values()),
+            hole=0.45,
+            marker={"colors": PIE},
+            textinfo="percent",
+            sort=False,
+        )
+    )
+    fig.update_layout(
+        title=title, height=380, margin={"t": 50, "b": 10, "l": 10, "r": 10}, legend={"font": {"size": 11}}
+    )
+    return fig
+
+
+def donut_png(weights: dict[str, float], title: str) -> bytes:
+    fig, ax = plt.subplots(figsize=(6.4, 3.0))
+    vals = list(weights.values())
+    wedges, _ = ax.pie(
+        vals,
+        colors=PIE[: len(vals)] * 3,
+        startangle=90,
+        counterclock=False,
+        wedgeprops={"width": 0.42, "edgecolor": "white"},
+    )
+    for w, v in zip(wedges, vals, strict=True):
+        if v >= 0.04:
+            ang = np.deg2rad((w.theta2 + w.theta1) / 2)
+            ax.text(0.79 * np.cos(ang), 0.79 * np.sin(ang), f"{v:.0%}", ha="center", va="center", fontsize=7)
+    ax.legend(
+        wedges,
+        [short(k, 46) for k in weights],
+        loc="center left",
+        bbox_to_anchor=(1.0, 0.5),
+        fontsize=7,
+        frameon=False,
+    )
+    ax.set_title(title, fontsize=10)
+    ax.set_aspect("equal")
+    return _png(fig)
+
+
+# -- volatility -----------------------------------------------------------------------------------
+def vol_gauge_ui(report: Report) -> go.Figure:
+    fig = go.Figure()
+    n = len(report.portfolios)
+    for i, a in enumerate(report.portfolios):
+        fig.add_trace(
+            go.Indicator(
+                mode="gauge+number",
+                value=a.annual_volatility * 100,
+                number={"suffix": "%", "valueformat": ".1f"},
+                title={"text": f"{a.label}: annual volatility"},
+                domain={"x": [i / n + 0.03, (i + 1) / n - 0.03], "y": [0, 1]},
+                gauge={
+                    "axis": {"range": [0, 50]},
+                    "bar": {"color": COLORS[i]},
+                    "steps": [{"range": [lo, hi], "color": c} for lo, hi, c, _ in VOL_BANDS],
+                },
+            )
+        )
+    fig.update_layout(height=280, margin={"t": 60, "b": 10, "l": 30, "r": 30})
+    return fig
+
+
+def vol_gauge_png(report: Report) -> bytes:
+    fig, ax = plt.subplots(figsize=(6.4, 1.0 + 0.45 * len(report.portfolios)))
+    for lo, hi, c, name in VOL_BANDS:
+        ax.axvspan(lo, hi, color=c)
+        ax.text((lo + hi) / 2, len(report.portfolios) - 0.35, name, ha="center", fontsize=7, color="#555")
+    for i, a in enumerate(report.portfolios):
+        v = a.annual_volatility * 100
+        ax.barh(i, v, height=0.35, color=COLORS[i])
+        ax.text(v + 0.6, i, f"{v:.1f}%", va="center", fontsize=8)
+    ax.set_yticks(range(len(report.portfolios)), [a.label for a in report.portfolios], fontsize=8)
+    ax.set_xlim(0, 50)
+    ax.set_ylim(-0.6, len(report.portfolios) - 0.1)
+    ax.invert_yaxis()
+    ax.set_xlabel("Annual volatility (%)", fontsize=8)
+    ax.tick_params(axis="x", labelsize=7)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    return _png(fig)
+
+
+# -- correlation ----------------------------------------------------------------------------------
+def correlation_ui(corr: pd.DataFrame, names: dict[str, str], title: str) -> go.Figure:
+    keys = letters(len(corr))
+    fig = go.Figure(
+        go.Heatmap(
+            z=corr.values,
+            x=keys,
+            y=keys,
+            zmin=-1,
+            zmax=1,
+            colorscale="RdBu",
+            text=np.round(corr.values, 2),
+            texttemplate="%{text}",
+            colorbar={"title": "Correlation"},
+            hovertext=[[f"{names.get(r, r)} vs {names.get(c, c)}" for c in corr.columns] for r in corr.index],
+        )
+    )
+    fig.update_layout(title=title, height=360, margin={"t": 50, "b": 10})
+    return fig
+
+
+def correlation_png(corr: pd.DataFrame, names: dict[str, str], title: str) -> bytes:
+    keys = letters(len(corr))
+    size = 2.2 + 0.55 * len(corr)
+    fig, ax = plt.subplots(figsize=(size + 1.2, size))
+    im = ax.imshow(corr.values, cmap="RdBu", vmin=-1, vmax=1)
+    for i in range(len(corr)):
+        for j in range(len(corr)):
+            v = corr.values[i, j]
+            ax.text(
+                j,
+                i,
+                f"{v:.2f}",
+                ha="center",
+                va="center",
+                fontsize=8,
+                color="white" if abs(v) > 0.6 else "black",
+            )
+    ax.set_xticks(range(len(keys)), keys, fontsize=8)
+    ax.set_yticks(range(len(keys)), keys, fontsize=8)
+    fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04).ax.tick_params(labelsize=7)
+    ax.set_title(title, fontsize=10)
+    return _png(fig)
+
+
+def correlation_key(corr: pd.DataFrame, names: dict[str, str]) -> list[str]:
+    return [f"{k}: {names.get(c, c)}" for k, c in zip(letters(len(corr)), corr.columns, strict=True)]
+
+
+# -- future returns -------------------------------------------------------------------------------
+def fan_ui(report: Report) -> go.Figure:
+    fig = go.Figure()
+    for i, a in enumerate(report.portfolios):
+        f, c = a.fan, COLORS[i]
+        x = _fan_x(f)
+        if not report.is_comparison:
+            for path in f.sample_paths:
+                fig.add_trace(
+                    go.Scatter(
+                        x=x,
+                        y=path * 100,
+                        mode="lines",
+                        line={"width": 0.6, "color": c},
+                        opacity=0.18,
+                        showlegend=False,
+                        hoverinfo="skip",
+                    )
+                )
+        for lo, hi, op, name in ((5, 95, 0.15, "5-95%"), (25, 75, 0.3, "25-75%")):
+            fig.add_trace(
+                go.Scatter(
+                    x=x,
+                    y=f.bands[hi] * 100,
+                    mode="lines",
+                    line={"width": 0},
+                    showlegend=False,
+                    hoverinfo="skip",
+                )
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=x,
+                    y=f.bands[lo] * 100,
+                    mode="lines",
+                    line={"width": 0},
+                    fill="tonexty",
+                    fillcolor=_rgba(c, op),
+                    name=f"{a.label} {name}",
+                )
+            )
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=f.bands[50] * 100,
+                mode="lines",
+                line={"width": 3, "color": c},
+                name=f"{a.label} median",
+            )
+        )
+    fig.add_hline(y=0, line_color="#888", line_width=1)
+    fig.update_layout(
+        title=f"Possible paths over {report.horizon_months} months (10,000 simulations)",
+        xaxis_title="Months from today",
+        yaxis_title="Cumulative return (%)",
+        height=460,
+        margin={"t": 50, "b": 40},
+    )
+    return fig
+
+
+def fan_png(report: Report) -> bytes:
+    fig, ax = plt.subplots(figsize=(7.0, 3.6))
+    for i, a in enumerate(report.portfolios):
+        f, c = a.fan, COLORS[i]
+        x = _fan_x(f)
+        if not report.is_comparison:
+            for path in f.sample_paths:
+                ax.plot(x, path * 100, color=c, lw=0.5, alpha=0.18)
+        ax.fill_between(
+            x, f.bands[5] * 100, f.bands[95] * 100, color=c, alpha=0.15, lw=0, label=f"{a.label} 5-95%"
+        )
+        ax.fill_between(
+            x, f.bands[25] * 100, f.bands[75] * 100, color=c, alpha=0.3, lw=0, label=f"{a.label} 25-75%"
+        )
+        ax.plot(x, f.bands[50] * 100, color=c, lw=2.2, label=f"{a.label} median")
+    ax.axhline(0, color="#888", lw=0.8)
+    ax.set_xlabel("Months from today", fontsize=8)
+    ax.set_ylabel("Cumulative return (%)", fontsize=8)
+    ax.tick_params(labelsize=7)
+    ax.legend(fontsize=7, frameon=False, loc="upper left")
+    ax.set_title(f"Possible paths over {report.horizon_months} months", fontsize=10)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    return _png(fig)
+
+
+def histogram_ui(report: Report) -> go.Figure:
+    fig = go.Figure()
+    for i, a in enumerate(report.portfolios):
+        fig.add_trace(
+            go.Histogram(
+                x=a.fan.finals * 100,
+                nbinsx=60,
+                name=a.label,
+                marker_color=COLORS[i],
+                opacity=0.55 if report.is_comparison else 0.75,
+            )
+        )
+    if not report.is_comparison:
+        h = report.current.horizons[report.horizon_months]
+        for label, color in (("Bottom 10%", "#C62828"), ("Median", "#2E7D32"), ("Top 20%", "#1565C0")):
+            fig.add_vline(
+                x=h[label] * 100,
+                line_dash="dash",
+                line_color=color,
+                annotation_text=f"{label}: {h[label]:+.1%}",
+            )
+    fig.update_layout(
+        barmode="overlay",
+        title=f"Spread of {report.horizon_months}-month returns",
+        xaxis_title="Return (%)",
+        yaxis_title="Simulations",
+        height=380,
+        margin={"t": 50},
+    )
+    return fig
+
+
+def histogram_png(report: Report) -> bytes:
+    fig, ax = plt.subplots(figsize=(7.0, 2.9))
+    lo = min(np.percentile(a.fan.finals, 0.5) for a in report.portfolios) * 100
+    hi = max(np.percentile(a.fan.finals, 99.5) for a in report.portfolios) * 100
+    bins = np.linspace(lo, hi, 50)
+    for i, a in enumerate(report.portfolios):
+        ax.hist(
+            a.fan.finals * 100,
+            bins=bins,
+            color=COLORS[i],
+            alpha=0.5 if report.is_comparison else 0.7,
+            label=a.label,
+        )
+    if not report.is_comparison:
+        h = report.current.horizons[report.horizon_months]
+        for label, color in (("Bottom 10%", "#C62828"), ("Median", "#2E7D32"), ("Top 20%", "#1565C0")):
+            ax.axvline(h[label] * 100, color=color, ls="--", lw=1.2, label=f"{label}: {h[label]:+.1%}")
+    ax.set_xlabel("Return (%)", fontsize=8)
+    ax.set_ylabel("Simulations", fontsize=8)
+    ax.tick_params(labelsize=7)
+    ax.legend(fontsize=7, frameon=False)
+    ax.set_title(f"Spread of {report.horizon_months}-month returns", fontsize=10)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    return _png(fig)
+
+
+def _bar_series(report: Report) -> list[tuple[str, list[float], str]]:
+    if report.is_comparison:
+        m = report.horizon_months
+        return [
+            (f"{a.label} ({m} m)", [a.horizons[m][r] * 100 for r in BAR_ROWS], COLORS[i])
+            for i, a in enumerate(report.portfolios)
+        ]
+    shades = ["#A6CEE3", "#4C8CC4", "#1F3F73"]
+    a = report.current
+    months = [m for m in TABLE_HORIZONS if m in a.horizons]
+    return [
+        (f"{m} months", [a.horizons[m][r] * 100 for r in BAR_ROWS], shades[i % 3])
+        for i, m in enumerate(months)
+    ]
+
+
+def bars_ui(report: Report) -> go.Figure:
+    fig = go.Figure([go.Bar(name=n, x=BAR_ROWS, y=v, marker_color=c) for n, v, c in _bar_series(report)])
+    fig.update_layout(
+        barmode="group",
+        title="Possible returns by horizon" if not report.is_comparison else "Possible returns side by side",
+        yaxis_title="Return (%)",
+        height=380,
+        margin={"t": 50},
+    )
+    return fig
+
+
+def bars_png(report: Report) -> bytes:
+    series = _bar_series(report)
+    fig, ax = plt.subplots(figsize=(7.0, 2.8))
+    width = 0.8 / len(series)
+    x = np.arange(len(BAR_ROWS))
+    for i, (n, v, c) in enumerate(series):
+        ax.bar(x + (i - (len(series) - 1) / 2) * width, v, width, color=c, label=n)
+    ax.axhline(0, color="#555", lw=0.8)
+    ax.set_xticks(x, BAR_ROWS, fontsize=8)
+    ax.set_ylabel("Return (%)", fontsize=8)
+    ax.tick_params(labelsize=7)
+    ax.legend(fontsize=7, frameon=False)
+    ax.set_title(
+        "Possible returns by horizon" if not report.is_comparison else "Possible returns side by side",
+        fontsize=10,
+    )
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    return _png(fig)
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r},{g},{b},{alpha})"

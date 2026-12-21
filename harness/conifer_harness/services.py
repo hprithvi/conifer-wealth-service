@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date
 from functools import lru_cache
 
 from conifer_harness.prices import PostgresPrices, PriceSource
+from conifer_harness.rates import RiskFreeRate, current_rate
 from conifer_harness.settings import get_settings
 from conifer_harness.store import PortfolioStore
 from conifer_harness.supa import AuthClient, Rest, Session
@@ -29,5 +31,12 @@ def idle_timeout_seconds() -> int:
     return get_settings().session_idle_timeout_seconds
 
 
-def risk_free_rate() -> float:
-    return get_settings().risk_free_rate_annual
+@lru_cache(maxsize=4)
+def _risk_free_on(day: date) -> RiskFreeRate:
+    s = get_settings()
+    return current_rate(s.repo_rate_fallback, s.repo_rate_fallback_as_of, day)
+
+
+def risk_free() -> RiskFreeRate:
+    """The RBI repo rate, read at most once a day."""
+    return _risk_free_on(date.today())

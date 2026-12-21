@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 
 from conifer_harness.supa import Rest, RestError
@@ -59,6 +60,19 @@ def round_weights(weights: dict[str, float]) -> dict[str, Decimal]:
     if any(w <= 0 for w in out.values()):
         raise StoreError("A holding is too small to save (below 0.000001%).")
     return out
+
+
+NAME_SEPARATOR = " \u2013 "  # en dash
+
+
+def prefixed_label(name: str, nickname: str | None, today: date) -> str:
+    """'Ravi \u2013 2026-12-22 \u2013 CAS Dec', trimmed so the whole label fits in 80 characters."""
+    prefix = NAME_SEPARATOR.join(p for p in (nickname, today.isoformat()) if p)
+    name = " ".join(name.split())
+    if not name:
+        return prefix
+    room = 80 - len(prefix) - len(NAME_SEPARATOR)
+    return prefix + NAME_SEPARATOR + name[: max(room, 1)].rstrip()
 
 
 class PortfolioStore:
@@ -129,6 +143,13 @@ class PortfolioStore:
 
     def delete_portfolio(self, portfolio_id: str) -> int:
         return len(self.rest.delete("portfolios", {"id": f"eq.{portfolio_id}"}))
+
+    def simulation_seed(self) -> int:
+        """This login's fixed seed, made by the database on first use (003_user_seed.sql)."""
+        try:
+            return int(self.rest.rpc("my_simulation_seed"))
+        except RestError as exc:
+            raise StoreError(f"Couldn't get your simulation settings ({exc.status}).") from None
 
     # -- runs ---------------------------------------------------------------------------------
     def record_run(

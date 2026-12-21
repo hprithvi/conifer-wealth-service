@@ -1,25 +1,40 @@
 """Run the Conifer engine on saved portfolios, with prices from the old database.
 
-Both portfolios in a comparison use the same days of history and the same random seed, so any
-difference between them comes from the holdings and not from the sample.
+One portfolio gets a full report on its own; two (a client's current portfolio and a model) are
+analysed on the same days of history with the same random seed, so any difference between them
+comes from the holdings and not from the sample.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+import numpy as np
 import pandas as pd
 from conifer import __version__ as ENGINE_VERSION
 from conifer.engine import compare as cmp
 from conifer.engine import metrics
 from conifer.engine.diversification import score_portfolio
 from conifer.engine.quality import check_series
-from conifer.engine.simulation import new_seed, portfolio_daily_returns, simulate
+from conifer.engine.simulation import new_seed, portfolio_daily_returns, simulate_detail
 
 from conifer_harness.prices import HISTORY_YEARS, PriceSource
 
 MAX_FILL_DAYS = 5  # a fund that skips a day or two (holiday NAVs) keeps its last price
+TABLE_HORIZONS = (3, 6, 12)  # months shown in the "possible returns" table
+DEFAULT_HORIZON = 12
+MAX_CORRELATION_ASSETS = 6  # above this the correlation matrix is left out of the report
+PERCENTILE_ROWS: list[tuple[str, float | None]] = [
+    ("Bottom 5%", 5),
+    ("Bottom 10%", 10),
+    ("Median", 50),
+    ("Mean", None),
+    ("Top 20%", 80),
+    ("Top 5%", 95),
+]
+FAN_BANDS = (5, 25, 50, 75, 95)
+SAMPLE_PATHS = 20
 
 
 class AnalysisError(Exception):
@@ -34,16 +49,33 @@ class Excluded:
 
 
 @dataclass
+class Fan:
+    """Simulated paths at the main horizon, for the fan chart and the histogram."""
+
+    horizon_months: int
+    bands: dict[int, np.ndarray]  # percentile -> cumulative return per trading day (day 0 = 0)
+    sample_paths: np.ndarray  # (k, days + 1)
+    finals: np.ndarray  # total return of every simulation
+
+
+@dataclass
 class PortfolioAnalysis:
-    weights: dict[str, float]  # as analysed, after leaving out holdings without usable prices
+    label: str
+    saved: dict[str, float]  # weights as saved, by ISIN
+    weights: dict[str, float]  # as analysed, by price column, after leaving out unusable holdings
     coverage: float  # share of the saved weight that was analysed
     excluded: list[Excluded]
     diversification: dict
-    simulation: dict
+    simulation: dict  # engine summary at the main horizon (stored with each run)
+    daily_volatility: float
     annual_volatility: float
+    annual_return: float  # historical, annualised
     max_drawdown: float
     historical_sharpe: float
     projected_sharpe: float
+    horizons: dict[int, dict[str, float]]  # months -> {"Bottom 5%": ..., "Mean": ...}
+    fan: Fan
+    correlation: pd.DataFrame | None  # None when there are more than MAX_CORRELATION_ASSETS holdings
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -59,24 +91,38 @@ class PortfolioAnalysis:
             diversification=self.diversification_overall,
         )
 
-    def to_dict(self) -> dict:
-        return asdict(self)
-
 
 @dataclass
-class ComparisonResult:
-    current: PortfolioAnalysis
-    model: PortfolioAnalysis
-    verdict: str
-    sentence: str
-    worse_on: list[str]
-    better_on: list[str]
+class Report:
+    portfolios: list[PortfolioAnalysis]
     seed: int
     horizon_months: int
     prices_as_of: str
     history_start: str
     history_end: str
+    risk_free: float
     engine_version: str = ENGINE_VERSION
+    verdict: str | None = None  # only for a comparison
+    sentence: str | None = None
+    worse_on: list[str] = field(default_factory=list)
+    better_on: list[str] = field(default_factory=list)
+
+    @property
+    def is_comparison(self) -> bool:
+        return len(self.portfolios) == 2
+
+    @property
+    def current(self) -> PortfolioAnalysis:
+        return self.portfolios[0]
+
+    @property
+    def model(self) -> PortfolioAnalysis:
+        if not self.is_comparison:
+            raise AttributeError("not a comparison")
+        return self.portfolios[1]
+
+
+ComparisonResult = Report  # older name
 
 
 # A one-day fall this close to a simple ratio is almost always a split or bonus issue that the
@@ -135,7 +181,15 @@ def _usable_columns(
     return by_col, excluded, warnings
 
 
+def _horizon_row(finals: np.ndarray) -> dict[str, float]:
+    return {
+        label: float(finals.mean()) if q is None else float(np.percentile(finals, q))
+        for label, q in PERCENTILE_ROWS
+    }
+
+
 def _analyse(
+    label: str,
     returns: pd.DataFrame,
     weights: dict[str, float],
     saved: dict[str, float],
@@ -155,40 +209,62 @@ def _analyse(
             "the rest was scaled up to 100%."
         ] + warnings
     port = portfolio_daily_returns(returns, w)
-    sim = simulate(port, horizon_months, simulations, seed=seed)
+    horizons: dict[int, dict[str, float]] = {}
+    fan = None
+    main = None
+    for months in sorted(set(TABLE_HORIZONS) | {horizon_months}):
+        d = simulate_detail(
+            port, months, simulations, seed=seed, band_percentiles=FAN_BANDS, sample_paths=SAMPLE_PATHS
+        )
+        if months in TABLE_HORIZONS or months == horizon_months:
+            horizons[months] = _horizon_row(d.finals)
+        if months == horizon_months:
+            main = d.summary
+            fan = Fan(months, d.bands, d.sample_paths, d.finals)
     vol = metrics.annual_volatility(port)
+    ann_ret = metrics.annual_return(port)
     if len(w) == 1:  # correlation scores need two holdings; the engine scores one holding as 0
         warnings.append("Only one holding: independence and offset are 0 by definition.")
+    cols = list(w)
+    correlation = returns[cols].corr() if 2 <= len(cols) <= MAX_CORRELATION_ASSETS else None
     return PortfolioAnalysis(
+        label=label,
+        saved=dict(saved),
         weights=w,
         coverage=coverage,
         excluded=excluded,
         diversification=score_portfolio(returns, w).to_dict(),
-        simulation=sim.to_dict(),
+        simulation=main.to_dict(),
+        daily_volatility=float(port.std()),
         annual_volatility=vol,
+        annual_return=ann_ret,
         max_drawdown=metrics.max_drawdown(port),
-        historical_sharpe=metrics.sharpe_ratio(metrics.annual_return(port), vol, risk_free),
-        projected_sharpe=metrics.projected_sharpe(sim.p50, horizon_months, vol, risk_free),
+        historical_sharpe=metrics.sharpe_ratio(ann_ret, vol, risk_free),
+        projected_sharpe=metrics.projected_sharpe(main.p50, horizon_months, vol, risk_free),
+        horizons=horizons,
+        fan=fan,
+        correlation=correlation,
         warnings=warnings,
     )
 
 
-def compare_portfolios(
-    current: dict[str, float],
-    model: dict[str, float],
+def analyse(
+    portfolios: list[tuple[str, dict[str, float]]],
     prices: PriceSource,
-    horizon_months: int = 12,
+    horizon_months: int = DEFAULT_HORIZON,
     simulations: int = 10_000,
     seed: int | None = None,
-    risk_free: float = 0.065,
+    risk_free: float = 0.06,
     as_of: date | None = None,
-    worst_case_only: bool = False,
-) -> ComparisonResult:
-    if not current or not model:
-        raise AnalysisError("Both portfolios need at least one holding.")
+) -> Report:
+    """Analyse one or more portfolios on the same days of history with the same seed."""
+    for label, weights in portfolios:
+        if not weights:
+            raise AnalysisError(f"{label} has no holdings.")
     as_of = as_of or date.today()
     start = as_of - timedelta(days=365 * HISTORY_YEARS)
-    mapping = prices.resolve(set(current) | set(model))
+    every = set().union(*(set(w) for _, w in portfolios))
+    mapping = prices.resolve(every)
     closes = prices.closes(set(mapping.values()), start)
     if closes.empty:
         raise AnalysisError("None of the holdings have prices in the database.")
@@ -201,15 +277,15 @@ def compare_portfolios(
                 closes[col] = adjusted.reindex(closes.index)
                 split_notes[col] = notes
 
-    cur_w, cur_ex, cur_warn = _usable_columns(closes, current, mapping)
-    mod_w, mod_ex, mod_warn = _usable_columns(closes, model, mapping)
-    for weights, warn in ((cur_w, cur_warn), (mod_w, mod_warn)):
-        warn[:0] = [f"{col}: {n}" for col in weights for n in split_notes.get(col, [])]
-    for name, w in (("current", cur_w), ("model", mod_w)):
+    usable = []
+    for label, weights in portfolios:
+        w, ex, warn = _usable_columns(closes, weights, mapping)
+        warn[:0] = [f"{col}: {n}" for col in w for n in split_notes.get(col, [])]
         if not w:
-            raise AnalysisError(f"No holding in the {name} portfolio has usable prices.")
+            raise AnalysisError(f"No holding in {label} has usable prices.")
+        usable.append((label, weights, w, ex, warn))
 
-    cols = sorted(set(cur_w) | set(mod_w))
+    cols = sorted(set().union(*(set(u[2]) for u in usable)))
     aligned = closes[cols].ffill(limit=MAX_FILL_DAYS).dropna()
     returns = aligned.pct_change().dropna()
     if len(returns) < 252:
@@ -219,19 +295,53 @@ def compare_portfolios(
         )
 
     seed = new_seed() if seed is None else seed
-    cur = _analyse(returns, cur_w, current, cur_ex, cur_warn, horizon_months, simulations, seed, risk_free)
-    mod = _analyse(returns, mod_w, model, mod_ex, mod_warn, horizon_months, simulations, seed, risk_free)
-    result = cmp.compare(mod.risk_profile(), cur.risk_profile(), worst_case_only)
-    return ComparisonResult(
-        current=cur,
-        model=mod,
-        verdict=result.verdict.value,
-        sentence=result.sentence,
-        worse_on=result.worse_on,
-        better_on=result.better_on,
+    analysed = [
+        _analyse(label, returns, w, saved, ex, warn, horizon_months, simulations, seed, risk_free)
+        for label, saved, w, ex, warn in usable
+    ]
+    return Report(
+        portfolios=analysed,
         seed=seed,
         horizon_months=horizon_months,
         prices_as_of=str(closes.index.max().date()),
         history_start=str(returns.index.min().date()),
         history_end=str(returns.index.max().date()),
+        risk_free=risk_free,
     )
+
+
+def analyse_portfolio(
+    weights: dict[str, float], prices: PriceSource, label: str = "Portfolio", **kw
+) -> Report:
+    return analyse([(label, weights)], prices, **kw)
+
+
+def compare_portfolios(
+    current: dict[str, float],
+    model: dict[str, float],
+    prices: PriceSource,
+    horizon_months: int = DEFAULT_HORIZON,
+    simulations: int = 10_000,
+    seed: int | None = None,
+    risk_free: float = 0.06,
+    as_of: date | None = None,
+    worst_case_only: bool = False,
+    labels: tuple[str, str] = ("Current", "Model"),
+) -> Report:
+    if not current or not model:
+        raise AnalysisError("Both portfolios need at least one holding.")
+    report = analyse(
+        [(labels[0], current), (labels[1], model)],
+        prices,
+        horizon_months,
+        simulations,
+        seed,
+        risk_free,
+        as_of,
+    )
+    result = cmp.compare(report.model.risk_profile(), report.current.risk_profile(), worst_case_only)
+    report.verdict = result.verdict.value
+    report.sentence = result.sentence
+    report.worse_on = result.worse_on
+    report.better_on = result.better_on
+    return report

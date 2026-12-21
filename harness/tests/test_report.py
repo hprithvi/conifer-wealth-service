@@ -1,78 +1,129 @@
 import zlib
 
-from conifer_harness.analysis import compare_portfolios
-from conifer_harness.report import DISCLAIMER, build_pdf, latin1
-from tests.conftest import AS_OF, ISINS
+import pytest
+
+from conifer_harness.analysis import analyse_portfolio, compare_portfolios
+from conifer_harness.prices import FramePrices, Listing
+from conifer_harness.report import BETTER_FILL, DISCLAIMER, TITLE, ReportContext, build_pdf, latin1
+from tests.conftest import AS_OF, ISINS, synthetic_closes
 
 CURRENT = {"INF879O01027": 0.6, "INE040A01034": 0.3, "INE999X99999": 0.1}
 MODEL = {"INF879O01027": 0.3, "INF200K01T51": 0.2, "INF179K01CN1": 0.2, "INE009A01021": 0.3}
+RF = "RBI policy repo rate, 6.00% (configured, 2026-12-21)"
+SECTIONS = [
+    "1. Components",
+    "2. Volatility",
+    "3. Other risk and return measures",
+    "4. Possible future returns",
+]
 
 
-def make(prices, compress=False):
-    r = compare_portfolios(CURRENT, MODEL, prices, 12, 2_000, seed=4242, as_of=AS_OF)
-    names = {i: n for i, (_, n) in ISINS.items()}
-    pdf = build_pdf(
-        r,
-        client="Client A",
-        current_label="CAS Nov 2026",
-        model_label="Balanced",
-        current_saved=CURRENT,
-        model_saved=MODEL,
-        names=names,
-        prepared_by="test-adviser-1@example.com",
-        compress=compress,
+def ctx(prices, titles):
+    listings = prices.names(set(ISINS))
+    return ReportContext(
+        "Client A",
+        titles,
+        {i: x.name for i, x in listings.items()},
+        listings,
+        "test-adviser-1@example.com",
+        RF,
     )
-    return r, pdf
 
 
 def text_of(pdf: bytes) -> str:
-    return pdf.decode("latin-1")
+    return pdf.decode("latin-1").replace("\\(", "(").replace("\\)", ")")
 
 
-def test_pdf_has_everything_the_report_promises(prices):
-    r, pdf = make(prices)
-    assert pdf.startswith(b"%PDF")
+@pytest.fixture
+def comparison(prices):
+    r = compare_portfolios(CURRENT, MODEL, prices, 12, 2_000, seed=4242, as_of=AS_OF)
+    return r, build_pdf(r, ctx(prices, ["Client A - CAS Nov", "Balanced"]), compress=False)
+
+
+@pytest.fixture
+def single(prices):
+    r = analyse_portfolio(CURRENT, prices, label="Portfolio", simulations=2_000, seed=4242, as_of=AS_OF)
+    return r, build_pdf(r, ctx(prices, ["Client A - CAS Nov"]), compress=False)
+
+
+def in_order(text: str, needles: list[str]) -> bool:
+    at = [text.find(latin1(n)) for n in needles]
+    return all(a >= 0 for a in at) and at == sorted(at)
+
+
+def test_comparison_has_every_section_in_order(comparison):
+    r, pdf = comparison
     t = text_of(pdf)
+    assert latin1(TITLE) in t
+    assert in_order(t, SECTIONS + ["5. Comparison", "Data notes", "What these measures mean"])
     for needle in (
         "Client: Client A",
-        "Seed: 4242",
-        f"Prices as of: {AS_OF}",
-        "Verdict",
-        r.verdict,
-        "Spread",
-        "Independence",
-        "Offset",
-        "10th percentile",
-        "50th percentile",
-        "90th percentile",
+        "Prepared by test-adviser-1@example.com",
+        f"Prices as of {AS_OF}",
+        "Daily volatility",
         "Annual volatility",
+        "Sharpe ratio (past)",
         "Largest past fall",
-        "Sharpe",
-        DISCLAIMER,
-        "Current portfolio holdings",
-        "Model portfolio holdings",
-        "INF879O01027",
-        "INF200K01T51",
+        "Spread (0-100)",
+        "Bottom 5%",
+        "Top 20%",
+        "Current 3 m",
+        "Model 12 m",
         "INE999X99999",
         "left out",
+        r.sentence[:40],
+        "Smaller is better.",
+        "Larger is better.",
+        RF,
+        DISCLAIMER,
     ):
-        assert needle in t, needle
-    assert f"{r.current.simulation['p10']:+.1%}" in t
-    assert f"{r.model.annual_volatility:.1%}" in t
+        assert latin1(needle) in t, needle
+    assert f"{r.current.horizons[12]['Bottom 10%']:+.1%}" in t
 
 
-def test_disclaimer_on_every_page(prices):
-    _, pdf = make(prices)
-    pages = text_of(pdf).count("/Type /Page\n") or text_of(pdf).count("/Type /Page ")
-    assert text_of(pdf).count(DISCLAIMER) >= max(pages, 1)
+def test_seed_is_not_printed(comparison):
+    _, pdf = comparison
+    assert "4242" not in text_of(pdf)
+
+
+def test_model_wins_are_highlighted(comparison):
+    _, pdf = comparison
+    fill = " ".join(f"{c / 255:.4f}" for c in BETTER_FILL)
+    assert text_of(pdf).count(f"{fill} rg") >= 1
+
+
+def test_single_portfolio_report_has_no_comparison(single):
+    r, pdf = single
+    t = text_of(pdf)
+    assert in_order(t, SECTIONS + ["What these measures mean"])
+    assert "5. Comparison" not in t and "Model" not in t
+    assert "3 months" in t and "12 months" in t
+    assert t.count("/Subtype /Image") >= 6  # donut, gauge, correlation, fan, histogram, bars
+
+
+def test_correlation_left_out_above_six_holdings():
+    isins = [f"INF{n:03d}K01ZZ{n % 10}" for n in range(8)]
+    listings = [Listing(i, "mutual_fund", None, f"Fund {n}") for n, i in enumerate(isins)]
+    prices = FramePrices(synthetic_closes(isins), listings)
+    r = analyse_portfolio({i: 1 / 8 for i in isins}, prices, simulations=500, seed=1, as_of=AS_OF)
+    assert r.current.correlation is None
+    t = text_of(build_pdf(r, ctx(prices, ["Eight funds"]), compress=False))
+    assert "not shown for portfolios with more than 6 analysed holdings" in t
+
+
+def test_disclaimer_on_every_page(comparison):
+    _, pdf = comparison
+    pages = text_of(pdf).count("/Type /Page\n")
+    assert pages >= 4 and text_of(pdf).count(DISCLAIMER) >= pages
 
 
 def test_compressed_pdf_is_valid(prices):
-    _, pdf = make(prices, compress=True)
+    r = analyse_portfolio(CURRENT, prices, simulations=500, seed=1, as_of=AS_OF)
+    pdf = build_pdf(r, ctx(prices, ["x"]), compress=True)
     assert pdf.startswith(b"%PDF") and pdf.rstrip().endswith(b"%%EOF")
     start = pdf.index(b"stream\n") + 7
-    zlib.decompressobj().decompress(pdf[start : start + 200])  # content streams are deflated
+    zlib.decompressobj().decompress(pdf[start : start + 200])
 
 
 def test_latin1_replaces_symbols():
-    assert latin1("₹1 – “ok” · ≥") == 'Rs 1 - "ok" - >='
+    assert latin1("₹1 – “ok” · ≥ …") == 'Rs 1 - "ok" - >= ...'

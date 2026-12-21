@@ -17,6 +17,7 @@ class FakeDb:
     def __init__(self):
         self.rows: dict[str, list[dict]] = {t: [] for t in TABLES}
         self.fail_next: str | None = None  # table whose next insert fails
+        self.seeds: dict[str, int] = {}  # user -> fixed simulation seed
 
     def owner_of_portfolio(self, pid):
         return next((p["owner_id"] for p in self.rows["portfolios"] if p["id"] == pid), None)
@@ -78,6 +79,10 @@ class FakeRest:
             self.db.rows[table].append(r)
             out.append(dict(r))
         return out
+
+    def rpc(self, function, args=None):
+        assert function == "my_simulation_seed", function
+        return self.db.seeds.setdefault(self.user, 1_000 + len(self.db.seeds))
 
     def update(self, table, filters, values):
         hit = [r for r in self._visible(table) if self._match(r, filters)]

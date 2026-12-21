@@ -1,12 +1,14 @@
 """The Streamlit app, driven like a user would, against in-memory fakes of Supabase."""
 
 import time
+from datetime import date
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from conifer_harness import cas_flow, services
+from conifer_harness.rates import RiskFreeRate
 from conifer_harness.store import PortfolioStore
 from conifer_harness.supa import Session
 from tests.fakes import FakeAuth, FakeDb, FakeRest
@@ -22,7 +24,7 @@ def env(monkeypatch, prices, master):
     monkeypatch.setattr(services, "store", lambda s: PortfolioStore(FakeRest(db, s.user_id)))
     monkeypatch.setattr(services, "prices", lambda: prices)
     monkeypatch.setattr(services, "idle_timeout_seconds", lambda: 3600)
-    monkeypatch.setattr(services, "risk_free_rate", lambda: 0.065)
+    monkeypatch.setattr(services, "risk_free", lambda: RiskFreeRate(0.06, "2026-12-21", "configured"))
     monkeypatch.setattr(cas_flow, "get_master", lambda: master)
     return db, auth
 
@@ -126,10 +128,33 @@ def test_cas_result_saved_as_clients_current_portfolio(env):
     at.run()
     assert [m.value for m in at.metric] == ["₹173,000", "₹2,000", "₹0", "₹175,000"]
     at.selectbox(key="un_u1").set_value(None).run()
+    today = date.today().isoformat()
+    assert f"Client A \u2013 {today} \u2013 CAS" in texts(at)  # the name it will be saved as
     [b for b in at.button if b.label.startswith("Save as")][0].click().run()
     assert "Saved 2 holdings for Client A" in texts(at)
     [p] = store.portfolios(kind="current", client_id=client.id)
+    assert p.label.startswith(f"Client A \u2013 {today} \u2013 CAS")
     assert store.holdings(p.id).keys() == {"INF879O01027", "INF200K01T51"}
+
+
+def test_cas_can_be_analysed_before_saving(env):
+    db, _ = env
+    PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com")).add_client("Client A")
+    at = logged_in(page="Read a CAS")
+    at.session_state["cas_result"] = cas_flow.read_statement(b"%PDF-", "pw", reader=lambda d, p: CAMS)
+    at.run()
+    at.selectbox(key="un_u1").set_value(None).run()
+    at.button(key="cas_analyse").click().run()
+    assert not at.exception
+    heads = [s.value for s in at.subheader if s.value[:1].isdigit()]
+    assert heads[:4] == [
+        "1. Components",
+        "2. Volatility",
+        "3. Other risk and return measures",
+        "4. Possible future returns",
+    ]
+    assert len(at.get("download_button")) == 2  # top and bottom
+    assert db.rows["portfolios"] == [] and db.rows["runs"] == []  # nothing saved
 
 
 def test_model_saved_when_weights_add_to_100(env):
@@ -143,9 +168,11 @@ def test_model_saved_when_weights_add_to_100(env):
     assert "Total: 100.00%" in texts(at)
     at.text_input(key="model_label").set_value("Balanced")
     [b for b in at.button if b.label == "Save model portfolio"][0].click().run()
-    assert "Model saved: Balanced." in texts(at)
+    label = f"{date.today().isoformat()} \u2013 Balanced"  # a shared model: date only, no client
+    assert f"Model saved: {label}." in texts(at)
     store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
     [m] = store.portfolios(kind="model")
+    assert m.label == label
     assert m.client_id is None and store.holdings(m.id) == pytest.approx(
         {"INF879O01027": 0.6, "INF179K01CN1": 0.4}
     )
@@ -169,22 +196,64 @@ def test_search_adds_a_holding(env):
     assert "INF179K01CN1" in at.session_state["model_picks"]
 
 
-def test_compare_and_download_pdf(env):
-    db, _ = env
-    store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
+def _saved_pair(db, email="test-adviser-1@example.com"):
+    store = PortfolioStore(FakeRest(db, "uid-" + email))
     c = store.add_client("Client A")
     store.save("CAS Nov", "current", {"INF879O01027": 0.6, "INE040A01034": 0.4}, c.id)
     store.save("Balanced", "model", {"INF879O01027": 0.4, "INF179K01CN1": 0.3, "INE009A01021": 0.3})
+    return store
+
+
+def test_compare_shows_the_report_and_downloads_pdf(env):
+    db, _ = env
+    _saved_pair(db)
     at = logged_in(page="Compare")
-    at.text_input(key="cmp_seed").set_value("123")
-    at.selectbox(key="cmp_sims").set_value(2_000)
     [b for b in at.button if b.label == "Run comparison"][0].click().run()
-    assert "This is analysis, not investment advice." in texts(at)
-    assert "seed 123" in texts(at)
-    assert at.table[0].value.loc["Spread"].tolist()
+    assert not at.exception
+    heads = [s.value for s in at.subheader]
+    assert heads[:5] == [
+        "1. Components",
+        "2. Volatility",
+        "3. Other risk and return measures",
+        "4. Possible future returns",
+        "5. Comparison",
+    ]
+    assert heads[-1].endswith("What these measures mean")
+    assert "Green figures are where the model portfolio does better." in texts(at)
+    assert "RBI policy repo rate, 6.00%" in texts(at)
     downloads = at.get("download_button")
-    assert downloads and downloads[0].proto.label == "Download PDF report"
-    assert len(db.rows["runs"]) == 1 and db.rows["runs"][0]["seed"] == 123
+    assert [d.proto.label for d in downloads] == ["Download PDF report"] * 2
+    assert len(db.rows["runs"]) == 1
+
+
+def test_every_run_uses_the_users_fixed_seed_which_is_never_shown(env):
+    db, _ = env
+    _saved_pair(db)
+    _saved_pair(db, "test-adviser-2@example.com")
+    for email in ("test-adviser-1@example.com", "test-adviser-1@example.com", "test-adviser-2@example.com"):
+        at = logged_in(email, page="Compare")
+        [b for b in at.button if b.label == "Run comparison"][0].click().run()
+        assert "seed" not in texts(at).lower().replace("fixed seed", "")
+    seeds = [r["seed"] for r in db.rows["runs"]]
+    assert seeds[0] == seeds[1] != seeds[2]
+    assert db.seeds == {
+        "uid-test-adviser-1@example.com": seeds[0],
+        "uid-test-adviser-2@example.com": seeds[2],
+    }
+
+
+def test_analyse_a_single_saved_portfolio(env):
+    db, _ = env
+    _saved_pair(db)
+    at = logged_in(page="Analyse")
+    labels = [o for o in at.selectbox(key="an_pick").options]
+    assert labels[0].startswith("Current")  # the client's own holdings first
+    at.button(key="an_run").click().run()
+    assert not at.exception
+    heads = [s.value for s in at.subheader]
+    assert "5. Comparison" not in heads and heads[3] == "4. Possible future returns"
+    assert len(at.get("download_button")) == 2
+    assert db.rows["runs"][0]["compared_with"] is None
 
 
 def test_another_adviser_sees_none_of_it(env):

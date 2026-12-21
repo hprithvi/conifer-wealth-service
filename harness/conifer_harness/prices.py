@@ -28,6 +28,7 @@ class Listing:
     kind: str  # mutual_fund | etf | stock
     symbol: str | None
     name: str
+    category: str | None = None  # AMFI sub-category for funds, e.g. "Debt Scheme - Liquid Fund"
 
 
 class PriceSource(Protocol):
@@ -98,7 +99,11 @@ class PostgresPrices:
         isins = sorted(set(isins))
         if not isins:
             return {}
-        rows = self._rows("select isin, asset_type, symbol, name from assets where isin = any(%s)", (isins,))
+        rows = self._rows(
+            "select a.isin, a.asset_type, a.symbol, a.name, mf.sub_category from assets a "
+            "left join mutual_funds mf on mf.isin = a.isin where a.isin = any(%s)",
+            (isins,),
+        )
         return {r[0]: Listing(*r) for r in rows}
 
     def resolve(self, isins: Iterable[str]) -> dict[str, str]:

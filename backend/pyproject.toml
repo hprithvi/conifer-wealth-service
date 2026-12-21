@@ -35,6 +35,8 @@ dev = [
 harness = [
     "streamlit>=1.40",
     "fpdf2>=2.8",
+    "plotly>=5.24",
+    "matplotlib>=3.9",
 ]
 
 [tool.setuptools.packages.find]

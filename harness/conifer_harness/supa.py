@@ -173,6 +173,11 @@ class Rest:
             )
         )
 
+    def rpc(self, function: str, args: dict | None = None) -> Any:
+        return self._check(
+            self.http.post(f"{self.base}/rpc/{function}", json=args or {}, headers=self.headers)
+        )
+
     def delete(self, table: str, filters: dict[str, str]) -> list[dict]:
         if not filters:
             raise ValueError("refusing to delete without a filter")

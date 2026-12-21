@@ -1,7 +1,8 @@
 """Conifer test harness (Streamlit). Run from the repo root:  streamlit run harness/app.py
 
 Advisers log in with an emailed code, keep clients by nickname, read a client's CAS into a saved
-portfolio, build model portfolios and compare them, and download the comparison as a PDF.
+portfolio, build model portfolios, analyse any portfolio on its own or against a model, and
+download the report as a PDF.
 """
 
 from __future__ import annotations
@@ -26,11 +27,23 @@ except ModuleNotFoundError:
     )
     _st.stop()
 
-from conifer_harness import services  # noqa: E402
-from conifer_harness.analysis import AnalysisError, compare_portfolios  # noqa: E402
+from datetime import date  # noqa: E402
+
+from conifer_harness import charts, services  # noqa: E402
+from conifer_harness.analysis import (  # noqa: E402
+    DEFAULT_HORIZON,
+    PERCENTILE_ROWS,
+    TABLE_HORIZONS,
+    AnalysisError,
+    Report,
+    analyse_portfolio,
+    compare_portfolios,
+)
 from conifer_harness.cas_flow import read_statement, summarise, values_by_isin  # noqa: E402
-from conifer_harness.report import DISCLAIMER, build_pdf  # noqa: E402
-from conifer_harness.store import StoreError  # noqa: E402
+from conifer_harness.classify import asset_type, split_by_type  # noqa: E402
+from conifer_harness.measures import OTHER, VOLATILITY, glossary, pct, return_measures, rows_for  # noqa: E402
+from conifer_harness.report import DISCLAIMER, TITLE, ReportContext, build_pdf  # noqa: E402
+from conifer_harness.store import StoreError, prefixed_label  # noqa: E402
 from conifer_harness.supa import AuthError  # noqa: E402
 
 RESEND_COOLDOWN = 60
@@ -71,6 +84,13 @@ def keep_session_alive() -> bool:
 
 def store():
     return services.store(SS["session"])
+
+
+def my_seed() -> int:
+    """This login's fixed simulation seed, from the database; never shown."""
+    if "seed" not in SS:
+        SS["seed"] = store().simulation_seed()
+    return SS["seed"]
 
 
 # -- login ----------------------------------------------------------------------------------------
@@ -166,6 +186,8 @@ def cas_page() -> None:
     client, ok = pick_client("cas_client")
     if not ok:
         return
+    if SS.get("cas_flash"):
+        st.success(SS.pop("cas_flash"))
     with st.form("cas_form"):
         file = st.file_uploader("CAS PDF (CAMS, KFintech, NSDL or CDSL)", type=["pdf"])
         password = st.text_input(
@@ -182,6 +204,7 @@ def cas_page() -> None:
                 with st.spinner("Reading the statement…"):
                     SS["cas_result"] = read_statement(file.getvalue(), password)
                 SS.pop("cas_saved", None)
+                SS.pop("cas_report", None)
             except ValueError as exc:
                 SS.pop("cas_result", None)
                 st.error(str(exc))
@@ -246,17 +269,28 @@ def cas_page() -> None:
 
     values = values_by_isin(result, included, resolved)
     st.markdown("#### Save")
-    label = st.text_input(
-        "Portfolio name", value=f"CAS {result['statementDate'] or ''}".strip(), max_chars=80
-    )
-    if st.button("Save as the client's current portfolio", type="primary", disabled=not values):
+    name = st.text_input("Portfolio name", value=f"CAS {result['statementDate'] or ''}".strip(), max_chars=60)
+    label = prefixed_label(name, client.nickname, date.today())
+    st.caption(f"Will be saved as: **{label}**")
+    c1, c2 = st.columns(2)
+    if c1.button("Analyse this portfolio", disabled=not values, key="cas_analyse"):
+        names = {h["isin"]: h["name"] for h in result["holdings"]}
+        run_single(f"{label} (not saved)", values, client.nickname, None, extra_names=names, key="cas_report")
+    if c2.button("Save as the client's current portfolio", type="primary", disabled=not values):
         try:
             pid = store().save(label, "current", values, client.id)
             SS["cas_saved"] = pid
             SS.pop("cas_result", None)
-            st.success(f"Saved {len(values)} holdings for {client.nickname}.")
+            SS.pop("cas_report", None)
+            SS["cas_flash"] = (
+                f"Saved {len(values)} holdings for {client.nickname} as {label}. "
+                "Open Analyse to see its report."
+            )
+            st.rerun()
         except StoreError as exc:
             st.error(str(exc))
+    if SS.get("cas_report"):
+        show_report(SS["cas_report"])
 
 
 # -- model portfolio ------------------------------------------------------------------------------
@@ -301,7 +335,9 @@ def model_page() -> None:
         picks[row["isin"]]["weight"] = float(row["weight"] or 0)
     total = sum(p["weight"] for p in picks.values())
     (st.success if abs(total - 100) < 0.01 else st.warning)(f"Total: {total:.2f}% (must be 100%)")
-    label = st.text_input("Model name", max_chars=80, key="model_label")
+    name = st.text_input("Model name", max_chars=60, key="model_label")
+    label = prefixed_label(name, client.nickname if client else None, date.today())
+    st.caption(f"Will be saved as: **{label}**")
     c1, c2 = st.columns(2)
     if c1.button("Remove holdings with 0%"):
         for k in [k for k, p in picks.items() if p["weight"] <= 0]:
@@ -309,6 +345,9 @@ def model_page() -> None:
         st.rerun()
     if c2.button("Save model portfolio", type="primary"):
         weights = {k: p["weight"] for k, p in picks.items() if p["weight"] > 0}
+        if not name.strip():
+            st.error("Give the model a name.")
+            return
         if abs(total - 100) >= 0.01 or len(weights) != len(picks):
             st.error("Weights must all be above 0% and add up to 100%.")
             return
@@ -316,13 +355,77 @@ def model_page() -> None:
             store().save(label, "model", weights, client.id if client else None)
             SS["model_picks"] = {}
             SS.pop("model_editor", None)
-            SS["model_flash"] = f"Model saved: {label.strip()}."
+            SS["model_flash"] = f"Model saved: {label}."
             st.rerun()
         except StoreError as exc:
             st.error(str(exc))
 
 
-# -- compare --------------------------------------------------------------------------------------
+# -- analysis and the report -----------------------------------------------------------------------
+def _names_and_listings(isins: set[str], extra: dict[str, str] | None = None):
+    listings = services.prices().names(isins)
+    names = {**(extra or {}), **{i: x.name for i, x in listings.items()}}
+    return names, listings
+
+
+def _finish(report: Report, titles: list[str], client: str, extra_names: dict | None = None) -> dict:
+    isins = set().union(*(set(a.saved) | set(a.weights) for a in report.portfolios))
+    names, listings = _names_and_listings(isins, extra_names)
+    rf = services.risk_free()
+    ctx = ReportContext(client, titles, names, listings, SS["session"].email, rf.describe())
+    return {"report": report, "ctx": ctx, "pdf": build_pdf(report, ctx)}
+
+
+def _weights(values: dict[str, float]) -> dict[str, float]:
+    total = sum(values.values())
+    return {k: v / total for k, v in values.items()}
+
+
+def run_single(
+    title, holdings, client, portfolio_id, extra_names=None, key="analysis", horizon=DEFAULT_HORIZON
+):
+    try:
+        with st.spinner("Loading prices and simulating…"):
+            report = analyse_portfolio(
+                _weights(holdings),
+                services.prices(),
+                label="Portfolio",
+                horizon_months=horizon,
+                seed=my_seed(),
+                risk_free=services.risk_free().rate,
+            )
+            SS[key] = _finish(report, [title], client, extra_names)
+    except AnalysisError as exc:
+        SS.pop(key, None)
+        st.error(str(exc))
+        return
+    if portfolio_id:
+        a = report.current
+        store().record_run(portfolio_id, None, a.simulation, report.prices_as_of, report.engine_version)
+
+
+def analyse_page() -> None:
+    st.title("Analyse a portfolio")
+    st.caption("A reality check of one portfolio on its own: a client's current holdings or a model.")
+    client, ok = pick_client("an_client")
+    if not ok:
+        return
+    s = store()
+    options = [p for p in s.portfolios() if p.client_id in (None, client.id)]
+    options.sort(key=lambda p: (p.kind != "current", p.created_at), reverse=False)
+    if not options:
+        st.info(f"{client.nickname} has no saved portfolio yet. Read a CAS or build a model first.")
+        return
+    fmt = lambda p: f"{'Current' if p.kind == 'current' else 'Model'} · {p.label}"  # noqa: E731
+    pick = st.selectbox("Portfolio", options, format_func=fmt, key="an_pick")
+    horizon = st.slider("Main horizon for the fan chart (months)", 1, 60, DEFAULT_HORIZON, key="an_horizon")
+    if st.button("Analyse", type="primary", key="an_run"):
+        SS["analysis_for"] = (pick.id, horizon)
+        run_single(pick.label, s.holdings(pick.id), client.nickname, pick.id, horizon=horizon)
+    if SS.get("analysis") and SS.get("analysis_for") == (pick.id, horizon):
+        show_report(SS["analysis"])
+
+
 def compare_page() -> None:
     st.title("Compare a model with a client's portfolio")
     client, ok = pick_client("cmp_client")
@@ -337,16 +440,15 @@ def compare_page() -> None:
     if not models:
         st.info("No model portfolios yet. Build one first.")
         return
-    fmt = lambda p: f"{p.label} ({p.created_at[:10]})"  # noqa: E731
+    fmt = lambda p: p.label  # noqa: E731
     cur = st.selectbox("Client's portfolio", currents, format_func=fmt, key="cmp_cur")
     mod = st.selectbox("Model portfolio", models, format_func=fmt, key="cmp_mod")
-    c = st.columns(4)
-    horizon = c[0].slider("Horizon (months)", 1, 60, 12)
-    sims = c[1].selectbox("Simulations", [2_000, 10_000, 20_000], index=1, key="cmp_sims")
-    seed_text = c[2].text_input("Seed (blank = new)", "", key="cmp_seed")
-    worst = c[3].toggle("Verdict on bad case only")
+    c = st.columns(2)
+    horizon = c[0].slider(
+        "Main horizon for the fan chart (months)", 1, 60, DEFAULT_HORIZON, key="cmp_horizon"
+    )
+    worst = c[1].toggle("Verdict on bad case only")
     if st.button("Run comparison", type="primary"):
-        seed = int(seed_text) if seed_text.strip().isdigit() else None
         cur_w, mod_w = s.holdings(cur.id), s.holdings(mod.id)
         try:
             with st.spinner("Loading prices and simulating…"):
@@ -355,77 +457,198 @@ def compare_page() -> None:
                     mod_w,
                     services.prices(),
                     horizon,
-                    sims,
-                    seed,
-                    services.risk_free_rate(),
+                    10_000,
+                    my_seed(),
+                    services.risk_free().rate,
                     worst_case_only=worst,
                 )
+                SS["cmp"] = _finish(result, [cur.label, mod.label], client.nickname)
+                SS["cmp_for"] = (cur.id, mod.id, horizon, worst)
         except AnalysisError as exc:
             st.error(str(exc))
             return
         s.record_run(mod.id, cur.id, result.model.simulation, result.prices_as_of, result.engine_version)
-        names = {i: x.name for i, x in services.prices().names(set(cur_w) | set(mod_w)).items()}
-        SS["cmp"] = {
-            "result": result,
-            "cur": cur,
-            "mod": mod,
-            "cur_w": cur_w,
-            "mod_w": mod_w,
-            "names": names,
-            "client": client.nickname,
-        }
-    data = SS.get("cmp")
-    if not data or data["cur"].id != cur.id or data["mod"].id != mod.id:
-        return
-    show_comparison(data)
+    if SS.get("cmp") and SS.get("cmp_for") == (cur.id, mod.id, horizon, worst):
+        show_report(SS["cmp"])
 
 
-def show_comparison(data: dict) -> None:
-    r = data["result"]
-    st.subheader("Verdict")
-    st.info(r.sentence)
-    st.caption(
-        f"Prices as of {r.prices_as_of} · history {r.history_start} to {r.history_end} · "
-        f"seed {r.seed} · engine {r.engine_version}"
-    )
-    rows = []
-    for label, f in [
-        ("Spread", lambda a: f"{a.diversification['spread']:.0f}"),
-        ("Independence", lambda a: f"{a.diversification['independence']:.0f}"),
-        ("Offset", lambda a: f"{a.diversification['offset']:.0f}"),
-        (f"10th percentile ({r.horizon_months} m)", lambda a: f"{a.simulation['p10']:+.1%}"),
-        (f"50th percentile ({r.horizon_months} m)", lambda a: f"{a.simulation['p50']:+.1%}"),
-        (f"90th percentile ({r.horizon_months} m)", lambda a: f"{a.simulation['p90']:+.1%}"),
-        ("Annual volatility", lambda a: f"{a.annual_volatility:.1%}"),
-        ("Largest past fall", lambda a: f"{a.max_drawdown:.1%}"),
-        ("Historical Sharpe", lambda a: f"{a.historical_sharpe:.2f}"),
-        ("Projected Sharpe", lambda a: f"{a.projected_sharpe:.2f}"),
-        ("Share analysed", lambda a: f"{a.coverage:.1%}"),
-    ]:
-        rows.append({"Measure": label, "Current": f(r.current), "Model": f(r.model)})
-    st.table(pd.DataFrame(rows).set_index("Measure"))
-    for title, a in (("Current", r.current), ("Model", r.model)):
-        for e in a.excluded:
-            st.warning(f"{title}: {data['names'].get(e.isin, e.isin)} ({e.weight:.1%}) left out: {e.reason}")
-        for w in a.warnings:
-            st.caption(f"{title}: {w}")
-    pdf = build_pdf(
-        r,
-        client=data["client"],
-        current_label=data["cur"].label,
-        model_label=data["mod"].label,
-        current_saved=data["cur_w"],
-        model_saved=data["mod_w"],
-        names=data["names"],
-        prepared_by=SS["session"].email,
-    )
+def _download(data: dict, where: str) -> None:
+    r = data["report"]
+    kind = "comparison" if r.is_comparison else "analysis"
     st.download_button(
         "Download PDF report",
-        pdf,
-        file_name=f"conifer-comparison-{r.prices_as_of}.pdf",
+        data["pdf"],
+        file_name=f"conifer-{kind}-{r.prices_as_of}.pdf",
         mime="application/pdf",
         type="primary",
+        key=f"pdf_{where}",
     )
+
+
+def _measure_frame(report: Report, measures) -> tuple[pd.DataFrame, list[int]]:
+    rows = rows_for(report, measures)
+    cols = [a.label for a in report.portfolios] if report.is_comparison else ["Value"]
+    df = pd.DataFrame([[r.label, *r.values] for r in rows], columns=["Measure", *cols])
+    return df, [r.winner for r in rows]
+
+
+def _show_table(df: pd.DataFrame, winners: list[int] | None = None, model_col: str | None = None) -> None:
+    if winners and model_col:
+
+        def paint(col):
+            if col.name != model_col:
+                return [""] * len(col)
+            return ["background-color: #C6EFCE; font-weight: 600" if w == 1 else "" for w in winners]
+
+        st.dataframe(df.style.apply(paint), hide_index=True, use_container_width=True)
+    else:
+        st.dataframe(df, hide_index=True, use_container_width=True)
+
+
+def show_report(data: dict) -> None:
+    r: Report = data["report"]
+    ctx: ReportContext = data["ctx"]
+    st.divider()
+    st.header(TITLE)
+    lines = [f"Client: **{ctx.client}**"]
+    for a, title in zip(r.portfolios, ctx.titles, strict=True):
+        lines.append(f"{a.label + ' portfolio' if r.is_comparison else 'Portfolio'}: **{title}**")
+    st.markdown("  \n".join(lines))
+    st.caption(
+        f"Prepared by {ctx.prepared_by} · prices as of {r.prices_as_of} · "
+        f"history {r.history_start} to {r.history_end} · engine {r.engine_version}"
+    )
+    _download(data, "top")
+    if r.is_comparison:
+        st.caption("Green figures are where the model portfolio does better.")
+    model_col = r.portfolios[1].label if r.is_comparison else None
+
+    st.subheader("1. Components")
+    for a, title in zip(r.portfolios, ctx.titles, strict=True):
+        if r.is_comparison:
+            st.markdown(f"**{a.label}: {title}**")
+        left_out = {e.isin: e.reason for e in a.excluded}
+        c1, c2 = st.columns([3, 2])
+        holdings = pd.DataFrame(
+            [
+                {
+                    "Holding": ctx.names.get(i, i),
+                    "Type": asset_type(ctx.listings.get(i), ctx.names.get(i, "")),
+                    "Weight": pct(w),
+                    "Status": "left out" if i in left_out else "analysed",
+                }
+                for i, w in sorted(a.saved.items(), key=lambda t: -t[1])
+            ]
+        )
+        c1.dataframe(holdings, hide_index=True, use_container_width=True)
+        by_type = split_by_type(a.saved, ctx.listings)
+        c1.dataframe(
+            pd.DataFrame({"Asset type": list(by_type), "Share": [pct(v) for v in by_type.values()]}),
+            hide_index=True,
+        )
+        alloc = {ctx.names.get(i, i): w for i, w in a.saved.items()}
+        c2.plotly_chart(
+            charts.donut_ui(alloc, f"{a.label} allocation"),
+            use_container_width=True,
+            key=f"donut_{a.label}_{id(r)}",
+        )
+
+    st.subheader("2. Volatility")
+    df, win = _measure_frame(r, VOLATILITY)
+    _show_table(df, win, model_col)
+    st.plotly_chart(charts.vol_gauge_ui(r), use_container_width=True, key=f"gauge_{id(r)}")
+
+    st.subheader("3. Other risk and return measures")
+    df, win = _measure_frame(r, OTHER)
+    _show_table(df, win, model_col)
+    for a in r.portfolios:
+        title = (
+            f"{a.label}: how the holdings move together"
+            if r.is_comparison
+            else "How the holdings move together"
+        )
+        if a.correlation is None:
+            if len(a.weights) > 1:
+                st.caption(f"{title}: not shown for portfolios with more than 6 analysed holdings.")
+            continue
+        st.plotly_chart(
+            charts.correlation_ui(a.correlation, ctx.names, title),
+            use_container_width=True,
+            key=f"corr_{a.label}_{id(r)}",
+        )
+        st.caption(" · ".join(charts.correlation_key(a.correlation, ctx.names)))
+
+    st.subheader("4. Possible future returns")
+    st.caption(
+        f"From {r.portfolios[0].simulation['simulations']:,} simulations built from real price history. "
+        "Total returns over each period, not yearly rates."
+    )
+    if r.is_comparison:
+        rows, winners = [], []
+        for label, _ in PERCENTILE_ROWS:
+            row = {"Outcome": label}
+            for m in TABLE_HORIZONS:
+                rr = rows_for(r, [x for x in return_measures(m) if x.label.startswith(label + " (")])[0]
+                row[f"{r.portfolios[0].label} {m} m"], row[f"{r.portfolios[1].label} {m} m"] = rr.values
+                winners.append((label, m, rr.winner))
+            rows.append(row)
+        df = pd.DataFrame(rows)
+        win_at = {(lbl, m): w for lbl, m, w in winners}
+
+        def paint(col):
+            if not col.name.startswith(r.portfolios[1].label + " "):
+                return [""] * len(col)
+            m = int(col.name.split()[-2])
+            return [
+                "background-color: #C6EFCE; font-weight: 600" if win_at[(o, m)] == 1 else ""
+                for o in df["Outcome"]
+            ]
+
+        st.dataframe(df.style.apply(paint), hide_index=True, use_container_width=True)
+    else:
+        a = r.current
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Outcome": label,
+                        **{f"{m} months": pct(a.horizons[m][label], True) for m in TABLE_HORIZONS},
+                    }
+                    for label, _ in PERCENTILE_ROWS
+                ]
+            ),
+            hide_index=True,
+            use_container_width=True,
+        )
+    st.plotly_chart(charts.fan_ui(r), use_container_width=True, key=f"fan_{id(r)}")
+    st.plotly_chart(charts.histogram_ui(r), use_container_width=True, key=f"hist_{id(r)}")
+    st.plotly_chart(charts.bars_ui(r), use_container_width=True, key=f"bars_{id(r)}")
+
+    n = 5
+    if r.is_comparison:
+        st.subheader("5. Comparison")
+        st.info(r.sentence)
+        if r.better_on:
+            st.markdown("Where the model does better: " + ", ".join(r.better_on) + ".")
+        if r.worse_on:
+            st.markdown("Where the current portfolio does better: " + ", ".join(r.worse_on) + ".")
+        n = 6
+    notes = []
+    for a in r.portfolios:
+        prefix = f"{a.label}: " if r.is_comparison else ""
+        notes += [
+            f"{prefix}{ctx.names.get(e.isin, e.isin)} ({pct(e.weight)}) left out: {e.reason}"
+            for e in a.excluded
+        ]
+        notes += [prefix + w for w in a.warnings]
+    if notes:
+        st.subheader(f"{n}. Data notes")
+        for x in dict.fromkeys(notes):
+            st.warning(x)
+        n += 1
+    st.subheader(f"{n}. What these measures mean")
+    st.markdown("\n".join(f"- **{term}**: {text}" for term, text in glossary(r, ctx.risk_free_text)))
+    _download(data, "bottom")
     st.caption(DISCLAIMER)
 
 
@@ -437,6 +660,7 @@ else:
         "Clients": clients_page,
         "Read a CAS": cas_page,
         "Model portfolio": model_page,
+        "Analyse": analyse_page,
         "Compare": compare_page,
     }
     with st.sidebar:
