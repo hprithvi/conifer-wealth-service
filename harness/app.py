@@ -15,6 +15,17 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+try:
+    import conifer  # noqa: F401  (the engine, installed from backend/)
+except ModuleNotFoundError:
+    import streamlit as _st
+
+    _st.error(
+        "This Streamlit isn't the project's Python environment, so the Conifer engine can't be found. "
+        "Stop it and start the app with:  sh harness/run.sh"
+    )
+    _st.stop()
+
 from conifer_harness import services  # noqa: E402
 from conifer_harness.analysis import AnalysisError, compare_portfolios  # noqa: E402
 from conifer_harness.cas_flow import read_statement, summarise, values_by_isin  # noqa: E402
