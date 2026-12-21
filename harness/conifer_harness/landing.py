@@ -61,11 +61,18 @@ FEATURES = [
     "a fan chart of possible paths, and the spread of 12-month outcomes.",
     "Model portfolios built from search, compared side by side with a client's holdings, with the "
     "figures where the model does better highlighted and a plain-language verdict.",
-    "Every report on screen first, then downloadable as a PDF with a one-line meaning for each "
-    "measure.",
+    "Every report on screen first, then downloadable as a PDF with a one-line meaning for each measure.",
     "Price data checks: holdings with stale or broken prices are left out and named, and "
     "unadjusted stock splits and bonuses are corrected.",
 ]
+
+PRIVACY_SUMMARY = (
+    "Conifer never stores a client's name, PAN or any other personal detail. For each holding it keeps "
+    "only which fund or stock it is and its percentage weight - the same information as a model "
+    "portfolio on a fund factsheet. On its own that says nothing about who the client is or how much "
+    "money they have. Statements are read in memory while you wait, and nothing from the CAS file "
+    "itself is ever saved."
+)
 
 PRIVACY_STORED = [
     "Your login email address (to send your login code).",
@@ -89,8 +96,7 @@ PRIVACY_NOT_STORED = [
 PRIVACY_OTHER = [
     "Each adviser can only see, change or delete their own clients and portfolios; the database "
     "enforces this for every request.",
-    "Reports and PDFs are built on request and not kept; downloading one saves it only on your "
-    "device.",
+    "Reports and PDFs are built on request and not kept; downloading one saves it only on your device.",
     "Supabase, which hosts the database, keeps its own sign-in records (such as login times and IP "
     "addresses) for security.",
 ]
@@ -123,8 +129,7 @@ CAS_STEPS = {
         [
             "NSDL and CDSL email a CAS every month to investors with a demat account that had "
             "activity; the latest one is usually in the investor's inbox.",
-            "To request one, open NSDL's CAS site (link below) and follow the steps for the "
-            "investor's PAN.",
+            "To request one, open NSDL's CAS site (link below) and follow the steps for the investor's PAN.",
             "The PDF password is the investor's PAN in capitals (for some statements, PAN plus "
             "date of birth; the email says which).",
         ],

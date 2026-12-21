@@ -182,8 +182,8 @@ def landing_page() -> None:
         login_box()
 
     today = date.today().isoformat()
-    why, what, sample, privacy, cas = st.tabs(
-        ["Why it matters", "What it does", "Sample report", "Data privacy", "How to get a CAS"]
+    why, what, sample, privacy, cas, contact = st.tabs(
+        ["Why it matters", "What it does", "Sample report", "Data privacy", "How to get a CAS", "Contact us"]
     )
     with why:
         st.markdown(landing.WHY)
@@ -200,6 +200,7 @@ def landing_page() -> None:
         else:
             show_report(data, key="sample")
     with privacy:
+        st.success(landing.PRIVACY_SUMMARY)
         st.markdown("**What Conifer stores**")
         st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_STORED))
         st.markdown("**What Conifer never stores**")
@@ -208,6 +209,7 @@ def landing_page() -> None:
         st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_OTHER))
     with cas:
         st.caption("Screenshots for each step are coming soon.")
+        # Placeholder: a short GIF or screenshots of the CAMS and KFintech steps go here.
         for title, (url, steps) in landing.CAS_STEPS.items():
             st.markdown(f"**{title}**")
             st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
@@ -219,6 +221,9 @@ def landing_page() -> None:
     dates = price_dates(today)
     if dates:
         st.markdown(landing.data_sources(*dates))
+    with contact:
+        st.markdown("Questions, feedback or a demo for your team? Write to us.")
+        st.link_button(f"Email {landing.CONTACT_EMAIL}", f"mailto:{landing.CONTACT_EMAIL}", type="primary")
     st.markdown(f"**Contact us:** [{landing.CONTACT_EMAIL}](mailto:{landing.CONTACT_EMAIL})")
     st.caption(DISCLAIMER)
 

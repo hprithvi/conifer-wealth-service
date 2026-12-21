@@ -60,12 +60,15 @@ def test_only_the_landing_page_without_a_session(env):
         "Sample report",
         "Data privacy",
         "How to get a CAS",
+        "Contact us",
     ]
     page = texts(at)
     assert "not just the sum of its parts" in page
     assert "dummy portfolio" in page and "1. Components" in page  # the sample report, same code
     assert len(at.get("download_button")) == 2  # sample PDF, top and bottom
     assert "mailto:contact@coniferwealth.in" in page
+    assert [b.proto.url for b in at.get("link_button")] == ["mailto:contact@coniferwealth.in"]
+    assert "never stores a client's name, PAN" in page
     assert "block bootstrap" in page and "RBI policy repo rate, 6.00%" in page
     assert "Screenshots for each step are coming soon." in page
 
