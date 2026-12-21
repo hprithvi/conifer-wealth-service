@@ -109,7 +109,7 @@ class PostgresPrices:
 
     def date_range(self) -> tuple[date, date]:
         """Earliest and latest end-of-day price in the database."""
-        (row,) = self._rows("select min(date), max(date) from price_history")
+        (row,) = self._rows("select min(date), max(date) from price_history", ())
         return row[0], row[1]
 
     def resolve(self, isins: Iterable[str]) -> dict[str, str]:

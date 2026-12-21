@@ -115,3 +115,10 @@ def test_source_has_no_write_statements(sql_word):
     src = Path(__file__).parents[1].joinpath("conifer_harness", "prices.py").read_text().lower()
     queries = [line for line in src.splitlines() if '"select' in line or "'select" in line]
     assert queries and not any(sql_word in q for q in queries)
+
+
+def test_date_range_reads_earliest_and_latest_price():
+    conn = FakeConn(lambda sql, params: [(date(2023, 2, 16), date(2026, 12, 21))])
+    p = PostgresPrices("postgresql://old", connect=lambda url: conn)
+    assert p.date_range() == (date(2023, 2, 16), date(2026, 12, 21))
+    assert conn.statements[-1][0].lower().startswith("select min(date), max(date) from price_history")

@@ -133,28 +133,36 @@ def login_box() -> None:
 
 
 @st.cache_resource(ttl=24 * 3600, show_spinner=False)
-def sample_report(day: str) -> dict | None:
+def _sample_report(day: str) -> dict:
     """The landing page's sample report: a dummy portfolio, real prices, a fixed seed."""
-    try:
-        report = analyse_portfolio(
-            landing.SAMPLE_PORTFOLIO,
-            services.prices(),
-            label="Portfolio",
-            seed=landing.SAMPLE_SEED,
-            risk_free=services.risk_free().rate,
-        )
-        return _finish(
-            report, [landing.SAMPLE_LABEL], landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
-        )
+    report = analyse_portfolio(
+        landing.SAMPLE_PORTFOLIO,
+        services.prices(),
+        label="Portfolio",
+        seed=landing.SAMPLE_SEED,
+        risk_free=services.risk_free().rate,
+    )
+    return _finish(
+        report, [landing.SAMPLE_LABEL], landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
+    )
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def _price_dates(day: str) -> tuple[str, str]:
+    first, last = services.prices().date_range()
+    return f"{first:%d %b %Y}", f"{last:%d %b %Y}"
+
+
+def sample_report(day: str) -> dict | None:
+    try:  # failures aren't cached, so the next visit tries again
+        return _sample_report(day)
     except Exception:  # noqa: BLE001  (the landing page must load even if prices can't be read)
         return None
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False)
 def price_dates(day: str) -> tuple[str, str] | None:
     try:
-        first, last = services.prices().date_range()
-        return f"{first:%d %b %Y}", f"{last:%d %b %Y}"
+        return _price_dates(day)
     except Exception:  # noqa: BLE001
         return None
 
