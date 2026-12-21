@@ -84,3 +84,9 @@ def test_cas_screenshots_exist_and_are_small():
         assert section in landing.CAS_STEPS
         for name, _ in images:
             assert (folder / name).stat().st_size < 400_000
+
+
+def test_sample_mixes_funds_an_etf_and_a_stock():
+    isins = list(landing.SAMPLE_PORTFOLIO)
+    assert sum(i.startswith("INF") for i in isins) == 4  # three funds and the gold ETF
+    assert sum(i.startswith("INE") for i in isins) == 1  # HDFC Bank

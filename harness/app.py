@@ -171,7 +171,8 @@ def price_dates(day: str) -> tuple[str, str] | None:
 
 def landing_page() -> None:
     st.title("Conifer Wealth")
-    st.markdown(f"#### {landing.TAGLINE}")
+    st.markdown(f"### {landing.HEADLINE}")
+    st.markdown(landing.TAGLINE)
     cols = st.columns(2)
     for col, (title, text, page, button) in zip(cols, landing.PLUGS, strict=True):
         with col.container(border=True):
@@ -193,8 +194,9 @@ def landing_page() -> None:
         st.markdown("\n".join(f"- {f}" for f in landing.FEATURES))
     with sample:
         st.info(
-            "This is a **dummy portfolio**, not a real client, analysed on real market prices with "
-            "exactly the same code as your own reports."
+            "This is a **dummy portfolio**, not a real client: three mutual funds, a gold ETF and a "
+            "stock, analysed together on real market prices with exactly the same code as your own "
+            "reports."
         )
         data = sample_report(today)
         if data is None:
@@ -210,6 +212,7 @@ def landing_page() -> None:
         st.markdown("**Also**")
         st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_OTHER))
     with cas:
+        st.info(landing.CAS_COVERAGE)
         for title, (url, steps) in landing.CAS_STEPS.items():
             st.markdown(f"**{title}**")
             st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
@@ -218,8 +221,6 @@ def landing_page() -> None:
             if images:
                 for name, caption in images:
                     st.image(str(CAS_IMAGE_DIR / name), caption=caption)
-            else:
-                st.caption("Screenshots for these steps are coming soon.")
 
     st.divider()
     st.markdown(landing.methodology(services.risk_free().describe()))

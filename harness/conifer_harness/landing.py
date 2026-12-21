@@ -17,7 +17,10 @@ SAMPLE_PORTFOLIO = {
     "INE040A01034": 0.15,  # HDFC Bank Limited
 }
 
-TAGLINE = "See how a portfolio really behaves: how its holdings move together, and what could happen next."
+HEADLINE = "Mutual funds, ETFs and stocks analysed together, in one place."
+TAGLINE = (
+    "See how a whole portfolio really behaves: how its holdings move together, and what could happen next."
+)
 
 PLUGS = [
     (
@@ -51,6 +54,8 @@ market history to show the range of outcomes, not a single guess.
 """
 
 FEATURES = [
+    "Mutual funds, ETFs and stocks analysed together, in one portfolio and one report, instead of "
+    "a separate view for each.",
     "Read a CAS from CAMS, KFintech, NSDL or CDSL in memory, match every line to a fund or stock, "
     "and let you fix the few it can't match.",
     "Keep clients by nickname only, each adviser seeing only their own clients.",
@@ -101,28 +106,27 @@ PRIVACY_OTHER = [
     "addresses) for security.",
 ]
 
+CAS_COVERAGE = (
+    "**Which statement to use.** The CAMS+KFintech CAS covers **mutual funds only** (held as "
+    "folios). The **NSDL or CDSL CAS** covers what's in the demat account, **stocks and ETFs**, plus "
+    "mutual fund units held in demat and, usually, the mutual fund folios linked to the same PAN. "
+    "For the all-in-one view of funds, ETFs and stocks together, upload the NSDL or CDSL CAS. "
+    "Bonds and NPS in a statement are listed but left out of the analysis."
+)
+
 CAS_STEPS = {
-    "Mutual funds: CAMS (covers funds serviced by CAMS and KFintech)": (
+    "Mutual funds: CAMS": (
         "https://www.camsonline.com/Investors/Statements",
         [
             "Go to camsonline.com, then **MF Investors** and **Statements** (link below).",
-            "Select **CAS - CAMS+KFintech**.",
+            "Select **CAS - CAMS+KFintech**. One statement covers funds serviced by both CAMS and "
+            "KFintech, so there's no need to visit KFintech separately.",
             "Statement type: **Summary**. That's all Conifer needs: current holdings and values.",
             "As on: **today's date**.",
             "Folio listing: **Without zero balance folios**.",
             "Enter the investor's **registered email address**. PAN is optional.",
             "**Set a password** of your choice. You'll type it here to open the statement.",
             "Click **Submit**. The PDF arrives by email, usually within minutes.",
-        ],
-    ),
-    "Mutual funds: KFintech": (
-        "https://mfs.kfintech.com/mfs/",
-        [
-            "Open KFintech's investor services site (link below) and go to "
-            "**Consolidated Account Statement (CAS)**.",
-            "Choose a **Detailed** statement for the period you need.",
-            "Enter the investor's PAN and registered email address, and set a PDF password.",
-            "The statement arrives by email as a password-protected PDF.",
         ],
     ),
     "Shares, ETFs and funds in demat: NSDL CAS": (
@@ -147,7 +151,7 @@ CAS_STEPS = {
 
 # Screenshots shown under a section's steps, from harness/static/cas/.
 CAS_IMAGES = {
-    "Mutual funds: CAMS (covers funds serviced by CAMS and KFintech)": [
+    "Mutual funds: CAMS": [
         ("cams-1-statements.jpg", "On camsonline.com > Statements, select CAS - CAMS+KFintech."),
         (
             "cams-2-form.jpg",

@@ -64,13 +64,16 @@ def test_only_the_landing_page_without_a_session(env):
     ]
     page = texts(at)
     assert "not just the sum of its parts" in page
+    assert "Mutual funds, ETFs and stocks analysed together, in one place." in page
+    assert "three mutual funds, a gold ETF and a stock" in page
+    assert "covers **mutual funds only**" in page
     assert "dummy portfolio" in page and "1. Components" in page  # the sample report, same code
     assert len(at.get("download_button")) == 2  # sample PDF, top and bottom
     assert "mailto:contact@coniferwealth.in" in page
     assert [b.proto.url for b in at.get("link_button")] == ["mailto:contact@coniferwealth.in"]
     assert "never stores a client's name, PAN" in page
     assert "block bootstrap" in page and "RBI policy repo rate, 6.00%" in page
-    assert "Screenshots for these steps are coming soon." in page  # KFintech, NSDL, CDSL
+    assert "coming soon" not in page and "Mutual funds: KFintech" not in page
     assert len(at.get("image")) == 2  # the CAMS screenshots
 
 
