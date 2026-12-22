@@ -15,9 +15,9 @@ def together_illustration() -> go.Figure:
     b = 100 - 12 * np.sin(t + 0.25) + 2.5 * t
     mix = (a + b) / 2
     fig = go.Figure()
-    fig.add_scatter(x=t, y=a, name="Holding A", line={"color": "#9DB4D3", "width": 2})
-    fig.add_scatter(x=t, y=b, name="Holding B", line={"color": "#A8D5BA", "width": 2})
-    fig.add_scatter(x=t, y=mix, name="A + B together", line={"color": COLORS[1], "width": 4})
+    fig.add_scatter(x=t, y=a, name="Holding A", line={"color": "#60A5FA", "width": 2})
+    fig.add_scatter(x=t, y=b, name="Holding B", line={"color": "#A78BFA", "width": 2})
+    fig.add_scatter(x=t, y=mix, name="A + B together", line={"color": COLORS[0], "width": 4})
     fig.update_layout(
         height=260,
         margin={"l": 10, "r": 10, "t": 30, "b": 10},

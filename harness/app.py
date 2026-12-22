@@ -183,8 +183,11 @@ def _cards(items, columns: int) -> None:
     """Icon cards: items are (icon, title, line)."""
     for start in range(0, len(items), columns):
         cols = st.columns(columns)
-        for col, (icon, title, line) in zip(cols, items[start : start + columns], strict=False):
-            with col.container(border=True, key=f"cardg_{_slug(title)}"):
+        for n, (col, (icon, title, line)) in enumerate(
+            zip(cols, items[start : start + columns], strict=False)
+        ):
+            accent = "cardg" if (start + n) % 2 == 0 else "cardb"  # alternate green and blue edges
+            with col.container(border=True, key=f"{accent}_{_slug(title)}"):
                 st.markdown(f"##### {icon} {title}")
                 st.caption(line)
 
