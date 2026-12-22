@@ -191,155 +191,149 @@ def correlation_key(corr: pd.DataFrame, names: dict[str, str]) -> list[str]:
 
 
 # -- future returns -------------------------------------------------------------------------------
-def fan_ui(report: Report) -> go.Figure:
+MARKS_UI = (("Bottom 10%", "#F59E0B"), ("Median", "#FAFAFA"), ("Top 20%", "#93C5FD"))
+MARKS_PNG = (("Bottom 10%", "#B45309"), ("Median", "#111111"), ("Top 20%", "#1D4ED8"))
+
+
+def _fan_range(report: Report) -> list[float]:
+    """One y-axis range for every portfolio's fan, so side-by-side fans compare directly."""
+    lo = min(float(a.fan.bands[5].min()) for a in report.portfolios) * 100
+    hi = max(float(a.fan.bands[95].max()) for a in report.portfolios) * 100
+    pad = (hi - lo) * 0.06
+    return [lo - pad, hi + pad]
+
+
+def _bins(report: Report, n: int = 50) -> np.ndarray:
+    """Shared histogram bins (percent) covering all portfolios, trimmed to the middle 99%."""
+    lo = min(np.percentile(a.fan.finals, 0.5) for a in report.portfolios) * 100
+    hi = max(np.percentile(a.fan.finals, 99.5) for a in report.portfolios) * 100
+    return np.linspace(lo, hi, n + 1)
+
+
+def _panel_title(report: Report, i: int, what: str) -> str:
+    return f"{report.portfolios[i].label}: {what}" if report.is_comparison else what[:1].upper() + what[1:]
+
+
+def fan_ui(report: Report, i: int = 0) -> go.Figure:
+    """The fan of possible paths for one portfolio (index i). In a comparison every panel uses the
+    same y-axis range, so the two can be shown side by side."""
+    a, c = report.portfolios[i], COLORS[i]
+    f = a.fan
+    x = _fan_x(f)
     fig = go.Figure()
-    for i, a in enumerate(report.portfolios):
-        f, c = a.fan, COLORS[i]
-        x = _fan_x(f)
-        if not report.is_comparison:
-            for path in f.sample_paths:
-                fig.add_trace(
-                    go.Scatter(
-                        x=x,
-                        y=path * 100,
-                        mode="lines",
-                        line={"width": 0.6, "color": c},
-                        opacity=0.35,
-                        showlegend=False,
-                        hoverinfo="skip",
-                    )
-                )
-        for lo, hi, op, name in ((5, 95, 0.22, "5-95%"), (25, 75, 0.45, "25-75%")):
-            fig.add_trace(
-                go.Scatter(
-                    x=x,
-                    y=f.bands[hi] * 100,
-                    mode="lines",
-                    line={"width": 0},
-                    showlegend=False,
-                    hoverinfo="skip",
-                )
-            )
-            fig.add_trace(
-                go.Scatter(
-                    x=x,
-                    y=f.bands[lo] * 100,
-                    mode="lines",
-                    line={"width": 0},
-                    fill="tonexty",
-                    fillcolor=_rgba(c, op),
-                    name=f"{a.label} {name}",
-                )
-            )
+    for path in f.sample_paths:
         fig.add_trace(
             go.Scatter(
-                x=x,
-                y=f.bands[50] * 100,
-                mode="lines",
-                line={"width": 3, "color": c},
-                name=f"{a.label} median",
+                x=x, y=path * 100, mode="lines", line={"width": 0.6, "color": c},
+                opacity=0.3, showlegend=False, hoverinfo="skip",
+            )
+        )  # fmt: skip
+    for lo, hi, op, name in ((5, 95, 0.22, "5-95% of outcomes"), (25, 75, 0.45, "25-75% of outcomes")):
+        fig.add_trace(
+            go.Scatter(
+                x=x, y=f.bands[hi] * 100, mode="lines", line={"width": 0}, showlegend=False, hoverinfo="skip"
             )
         )
+        fig.add_trace(
+            go.Scatter(
+                x=x, y=f.bands[lo] * 100, mode="lines", line={"width": 0}, fill="tonexty",
+                fillcolor=_rgba(c, op), name=name,
+            )
+        )  # fmt: skip
+    fig.add_trace(
+        go.Scatter(x=x, y=f.bands[50] * 100, mode="lines", line={"width": 3, "color": c}, name="Median")
+    )
     fig.add_hline(y=0, line_color="#888", line_width=1)
     fig.update_layout(
-        title=f"Possible paths over {report.horizon_months} months (10,000 simulations)",
+        title=_panel_title(report, i, f"possible paths over {report.horizon_months} months"),
         xaxis_title="Months from today",
         yaxis_title="Cumulative return (%)",
-        height=460,
+        yaxis_range=_fan_range(report),
+        height=420,
         margin={"t": 50, "b": 40},
+        legend={"orientation": "h", "y": -0.22},
     )
     return fig
 
 
-def fan_png(report: Report) -> bytes:
-    fig, ax = plt.subplots(figsize=(7.0, 3.6))
-    for i, a in enumerate(report.portfolios):
-        f, c = a.fan, COLORS[i]
-        x = _fan_x(f)
-        if not report.is_comparison:
-            for path in f.sample_paths:
-                ax.plot(x, path * 100, color=c, lw=0.5, alpha=0.18)
-        ax.fill_between(
-            x, f.bands[5] * 100, f.bands[95] * 100, color=c, alpha=0.15, lw=0, label=f"{a.label} 5-95%"
-        )
-        ax.fill_between(
-            x, f.bands[25] * 100, f.bands[75] * 100, color=c, alpha=0.3, lw=0, label=f"{a.label} 25-75%"
-        )
-        ax.plot(x, f.bands[50] * 100, color=c, lw=2.2, label=f"{a.label} median")
-    ax.axhline(0, color="#888", lw=0.8)
-    ax.set_xlabel("Months from today", fontsize=8)
-    ax.set_ylabel("Cumulative return (%)", fontsize=8)
-    ax.tick_params(labelsize=7)
-    ax.legend(fontsize=7, frameon=False, loc="upper left")
-    ax.set_title(f"Possible paths over {report.horizon_months} months", fontsize=10)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    return _png(fig)
+def _counts_max(report: Report, bins: np.ndarray) -> int:
+    return max(int(np.histogram(a.fan.finals * 100, bins=bins)[0].max()) for a in report.portfolios)
 
 
-def histogram_ui(report: Report) -> go.Figure:
-    fig = go.Figure()
-    for i, a in enumerate(report.portfolios):
-        fig.add_trace(
-            go.Histogram(
-                x=a.fan.finals * 100,
-                nbinsx=60,
-                name=a.label,
-                marker_color=COLORS[i],
-                opacity=0.55 if report.is_comparison else 0.75,
-            )
+def histogram_ui(report: Report, i: int = 0) -> go.Figure:
+    """Spread of final returns for one portfolio, with bottom 10% / median / top 20% marked. Shared
+    bins and axes across a comparison's panels."""
+    a = report.portfolios[i]
+    bins = _bins(report)
+    fig = go.Figure(
+        go.Histogram(
+            x=a.fan.finals * 100,
+            xbins={"start": bins[0], "end": bins[-1], "size": bins[1] - bins[0]},
+            marker_color=COLORS[i],
+            opacity=0.8,
+            showlegend=False,
         )
-    if not report.is_comparison:
-        h = report.current.horizons[report.horizon_months]
-        marks = (("Bottom 10%", "#F59E0B"), ("Median", "#FAFAFA"), ("Top 20%", "#60A5FA"))
-        for k, (label, color) in enumerate(marks):
-            x = h[label] * 100
-            fig.add_vline(x=x, line_dash="dash", line_color=color)
-            fig.add_annotation(  # staggered so the three labels never overlap
-                x=x,
-                y=1.0 - 0.09 * k,
-                yref="paper",
-                text=f"{label}: {h[label]:+.1%}",
-                showarrow=False,
-                xanchor="left",
-                xshift=4,
-                font={"color": color},
-            )
+    )
+    h = a.horizons[report.horizon_months]
+    for k, (label, color) in enumerate(MARKS_UI):
+        x = h[label] * 100
+        fig.add_vline(x=x, line_dash="dash", line_color=color)
+        fig.add_annotation(  # staggered so the three labels never overlap
+            x=x, y=1.0 - 0.09 * k, yref="paper", text=f"{label}: {h[label]:+.1%}",
+            showarrow=False, xanchor="left", xshift=4, font={"color": color}, bgcolor="rgba(10,10,10,0.85)",
+        )  # fmt: skip
     fig.update_layout(
-        barmode="overlay",
-        title=f"Spread of {report.horizon_months}-month returns",
+        title=_panel_title(report, i, f"spread of {report.horizon_months}-month returns"),
         xaxis_title="Return (%)",
         yaxis_title="Simulations",
-        height=380,
+        xaxis_range=[bins[0], bins[-1]],
+        yaxis_range=[0, _counts_max(report, bins) * 1.35],  # room for the labels above the bars
+        height=360,
         margin={"t": 50},
     )
     return fig
 
 
+def fan_png(report: Report) -> bytes:
+    n = len(report.portfolios)
+    fig, axes = plt.subplots(1, n, figsize=(7.0, 3.2 if n > 1 else 3.6), sharey=True, squeeze=False)
+    for i, (a, ax) in enumerate(zip(report.portfolios, axes[0], strict=True)):
+        f, c = a.fan, COLORS[i]
+        x = _fan_x(f)
+        for path in f.sample_paths:
+            ax.plot(x, path * 100, color=c, lw=0.5, alpha=0.15)
+        ax.fill_between(x, f.bands[5] * 100, f.bands[95] * 100, color=c, alpha=0.15, lw=0, label="5-95%")
+        ax.fill_between(x, f.bands[25] * 100, f.bands[75] * 100, color=c, alpha=0.3, lw=0, label="25-75%")
+        ax.plot(x, f.bands[50] * 100, color=c, lw=2.2, label="Median")
+        ax.axhline(0, color="#888", lw=0.8)
+        ax.set_xlabel("Months from today", fontsize=8)
+        ax.tick_params(labelsize=7)
+        ax.legend(fontsize=6.5, frameon=False, loc="upper left")
+        ax.set_title(_panel_title(report, i, f"paths over {report.horizon_months} months"), fontsize=9)
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+    axes[0][0].set_ylabel("Cumulative return (%)", fontsize=8)
+    axes[0][0].set_ylim(*_fan_range(report))
+    return _png(fig)
+
+
 def histogram_png(report: Report) -> bytes:
-    fig, ax = plt.subplots(figsize=(7.0, 2.9))
-    lo = min(np.percentile(a.fan.finals, 0.5) for a in report.portfolios) * 100
-    hi = max(np.percentile(a.fan.finals, 99.5) for a in report.portfolios) * 100
-    bins = np.linspace(lo, hi, 50)
-    for i, a in enumerate(report.portfolios):
-        ax.hist(
-            a.fan.finals * 100,
-            bins=bins,
-            color=COLORS[i],
-            alpha=0.5 if report.is_comparison else 0.7,
-            label=a.label,
-        )
-    if not report.is_comparison:
-        h = report.current.horizons[report.horizon_months]
-        for label, color in (("Bottom 10%", "#B45309"), ("Median", "#047857"), ("Top 20%", "#1D4ED8")):
-            ax.axvline(h[label] * 100, color=color, ls="--", lw=1.2, label=f"{label}: {h[label]:+.1%}")
-    ax.set_xlabel("Return (%)", fontsize=8)
-    ax.set_ylabel("Simulations", fontsize=8)
-    ax.tick_params(labelsize=7)
-    ax.legend(fontsize=7, frameon=False)
-    ax.set_title(f"Spread of {report.horizon_months}-month returns", fontsize=10)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
+    n = len(report.portfolios)
+    fig, axes = plt.subplots(1, n, figsize=(7.0, 2.9), sharex=True, sharey=True, squeeze=False)
+    bins = _bins(report)
+    for i, (a, ax) in enumerate(zip(report.portfolios, axes[0], strict=True)):
+        ax.hist(a.fan.finals * 100, bins=bins, color=COLORS[i], alpha=0.75)
+        h = a.horizons[report.horizon_months]
+        for label, color in MARKS_PNG:
+            ax.axvline(h[label] * 100, color=color, ls="--", lw=1.1, label=f"{label}: {h[label]:+.1%}")
+        ax.set_xlabel("Return (%)", fontsize=8)
+        ax.tick_params(labelsize=7)
+        ax.legend(fontsize=6.5, loc="upper left", framealpha=0.95, edgecolor="none")
+        ax.set_title(_panel_title(report, i, f"spread of {report.horizon_months}-month returns"), fontsize=9)
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+    axes[0][0].set_ylabel("Simulations", fontsize=8)
+    axes[0][0].set_ylim(0, _counts_max(report, bins) * 1.4)  # room for the legend above the bars
     return _png(fig)
 
 
@@ -347,23 +341,29 @@ def _bar_series(report: Report) -> list[tuple[str, list[float], str]]:
     if report.is_comparison:
         m = report.horizon_months
         return [
-            (f"{a.label} ({m} m)", [a.horizons[m][r] * 100 for r in BAR_ROWS], COLORS[i])
+            (a.label, [a.horizons[m][r] * 100 for r in BAR_ROWS], COLORS[i])
             for i, a in enumerate(report.portfolios)
         ]
-    shades = ["#6EE7B7", "#10B981", "#047857"]  # 3, 6, 12 months: light to dark green
+    shades = ["#6EE7B7", "#059669"]  # 6 and 12 months: light and dark green
     a = report.current
     months = [m for m in TABLE_HORIZONS if m in a.horizons]
     return [
-        (f"{m} months", [a.horizons[m][r] * 100 for r in BAR_ROWS], shades[i % 3])
+        (f"{m} months", [a.horizons[m][r] * 100 for r in BAR_ROWS], shades[i % 2])
         for i, m in enumerate(months)
     ]
+
+
+def _bars_title(report: Report) -> str:
+    if report.is_comparison:
+        return f"Possible returns over {report.horizon_months} months, side by side"
+    return "Possible returns by horizon"
 
 
 def bars_ui(report: Report) -> go.Figure:
     fig = go.Figure([go.Bar(name=n, x=BAR_ROWS, y=v, marker_color=c) for n, v, c in _bar_series(report)])
     fig.update_layout(
         barmode="group",
-        title="Possible returns by horizon" if not report.is_comparison else "Possible returns side by side",
+        title=_bars_title(report),
         yaxis_title="Return (%)",
         height=380,
         margin={"t": 50},
@@ -383,10 +383,7 @@ def bars_png(report: Report) -> bytes:
     ax.set_ylabel("Return (%)", fontsize=8)
     ax.tick_params(labelsize=7)
     ax.legend(fontsize=7, frameon=False)
-    ax.set_title(
-        "Possible returns by horizon" if not report.is_comparison else "Possible returns side by side",
-        fontsize=10,
-    )
+    ax.set_title(_bars_title(report), fontsize=10)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     return _png(fig)

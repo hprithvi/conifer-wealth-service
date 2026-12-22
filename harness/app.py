@@ -153,7 +153,7 @@ def _sample_report(day: str) -> dict:
         labels=landing.SAMPLE_LABELS,
     )
     return _finish(
-        report, list(landing.SAMPLE_LABELS), landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
+        report, list(landing.SAMPLE_TITLES), landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
     )
 
 
@@ -735,7 +735,7 @@ def show_report(data: dict, key: str = "report") -> None:
     st.header(TITLE)
     lines = [f"Client: **{ctx.client}**"]
     for a, title in zip(r.portfolios, ctx.titles, strict=True):
-        lines.append(f"{a.label + ' portfolio' if r.is_comparison else 'Portfolio'}: **{title}**")
+        lines.append(f"{a.label if r.is_comparison else 'Portfolio'}: **{title}**")
     st.markdown("  \n".join(lines))
     st.caption(
         f"Prepared by {ctx.prepared_by} · prices as of {r.prices_as_of} · "
@@ -845,8 +845,13 @@ def show_report(data: dict, key: str = "report") -> None:
             hide_index=True,
             use_container_width=True,
         )
-    st.plotly_chart(charts.fan_ui(r), use_container_width=True, key=f"{key}_fan")
-    st.plotly_chart(charts.histogram_ui(r), use_container_width=True, key=f"{key}_hist")
+    if r.is_comparison:
+        st.markdown(f"##### Possible returns over {r.horizon_months} months, side by side")
+        st.caption("Both charts in each row use the same scale, so they can be compared directly.")
+    for chart, name in ((charts.fan_ui, "fan"), (charts.histogram_ui, "hist")):
+        cols = st.columns(len(r.portfolios))
+        for i, col in enumerate(cols):
+            col.plotly_chart(chart(r, i), use_container_width=True, key=f"{key}_{name}_{i}")
     st.plotly_chart(charts.bars_ui(r), use_container_width=True, key=f"{key}_bars")
 
     n = 5
@@ -861,8 +866,7 @@ def show_report(data: dict, key: str = "report") -> None:
     notes = data_notes(r, ctx.names)
     if notes:
         st.subheader(f"{n}. Data notes")
-        for x in notes:
-            st.warning(x)
+        st.markdown("\n".join(f"- {x}" for x in notes))
         n += 1
     st.subheader(f"{n}. What these measures mean")
     st.markdown("\n".join(f"- **{term}**: {text}" for term, text in glossary(r, ctx.risk_free_text)))

@@ -58,6 +58,9 @@ def test_comparison_has_every_section_in_order(comparison):
     assert in_order(t, SECTIONS + ["5. Comparison", "Data notes", "What these measures mean"])
     for needle in (
         "Client: Client A",
+        "Current: ",
+        "Model: ",
+        "Possible returns over 12 months, side by side",
         "Prepared by test-adviser-1@example.com",
         f"Prices as of {AS_OF}",
         "Daily volatility",
@@ -67,7 +70,7 @@ def test_comparison_has_every_section_in_order(comparison):
         "Spread (0-100)",
         "Bottom 5%",
         "Top 20%",
-        "Current 3 m",
+        "Current 6 m",
         "Model 12 m",
         "INE999X99999",
         "left out",
@@ -97,7 +100,7 @@ def test_single_portfolio_report_has_no_comparison(single):
     t = text_of(pdf)
     assert in_order(t, SECTIONS + ["What these measures mean"])
     assert "5. Comparison" not in t and "Model" not in t
-    assert "3 months" in t and "12 months" in t
+    assert "6 months" in t and "12 months" in t and "3 months" not in t
     assert t.count("/Subtype /Image") >= 6  # donut, gauge, correlation, fan, histogram, bars
 
 

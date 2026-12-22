@@ -7,8 +7,9 @@ tests/test_landing.py.
 from __future__ import annotations
 
 SAMPLE_SEED = 20261222  # fixes both the random portfolios and their simulated futures
-SAMPLE_CLIENT = "Sample client (random)"
-SAMPLE_LABELS = ("Random A", "Random model B")
+SAMPLE_CLIENT = "Sample client"
+SAMPLE_LABELS = ("Portfolio A", "Portfolio B")  # series names in the sample's tables and charts
+SAMPLE_TITLES = ("Client's (randomly generated)", "Model portfolio (randomly generated)")
 SAMPLE_NOTE = "Both portfolios are randomly generated for illustration. They are not recommendations."
 
 # Instruments with full price history from 2023 to today, by kind. The sample portfolios are drawn
@@ -65,7 +66,7 @@ TAGLINE = (
 # (icon, title, one line, page to open after login, button)
 PLUGS = [
     (":material/fact_check:", "Get your portfolio's reality check",
-     "Upload a CAS: see how diversified it really is and what the next 3-12 months could bring.",
+     "Upload a CAS: see how diversified it really is and what the next 6-12 months could bring.",
      "Read a CAS", "Check my portfolio"),
     (":material/science:", "Build a model portfolio",
      "No CAS needed: pick funds, ETFs and stocks, see the report, compare with a client's if you like.",
@@ -108,7 +109,7 @@ FEATURES = [
     (":material/hub:", "How holdings move together",
      "A correlation matrix showing which holdings rise and fall together (up to 6 holdings)."),
     (":material/timeline:", "Possible futures",
-     "10,000 simulations: bottom 5% to top 5% over 3, 6 and 12 months, with a fan chart of paths."),
+     "10,000 simulations: bottom 5% to top 5% over 6 and 12 months, with a fan chart of paths."),
     (":material/compare_arrows:", "Model vs current",
      "Build a model portfolio and compare it with a client's, with the better figures highlighted."),
 ]  # fmt: skip

@@ -22,7 +22,7 @@ from conifer.engine.simulation import new_seed, portfolio_daily_returns, simulat
 from conifer_harness.prices import HISTORY_YEARS, PriceSource
 
 MAX_FILL_DAYS = 5  # a fund that skips a day or two (holiday NAVs) keeps its last price
-TABLE_HORIZONS = (3, 6, 12)  # months shown in the "possible returns" table
+TABLE_HORIZONS = (6, 12)  # months shown in the "possible returns" table
 DEFAULT_HORIZON = 12
 MAX_CORRELATION_ASSETS = 6  # above this the correlation matrix is left out of the report
 PERCENTILE_ROWS: list[tuple[str, float | None]] = [

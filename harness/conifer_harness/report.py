@@ -62,15 +62,33 @@ def readable_note(note: str, names: dict[str, str]) -> str:
     return _ISIN_PREFIX.sub(lambda m: f"{names.get(m.group(1), m.group(1))}: ", note)
 
 
+_GAPS = re.compile(r"\b(\d+) gaps longer than (\d+) days")
+
+
+def _plain(note: str) -> str:
+    """Tidy engine wording: '1 gaps longer than 10 days' -> '1 gap in prices longer than 10 days'."""
+    return _GAPS.sub(
+        lambda m: (
+            f"{m.group(1)} gap{'s' if m.group(1) != '1' else ''} in prices longer than {m.group(2)} days"
+        ),
+        note,
+    )
+
+
 def data_notes(report: Report, names: dict[str, str]) -> list[str]:
-    notes = []
+    """Short plain notes. In a comparison a note that applies to both portfolios is listed once."""
+    found: dict[str, list[str]] = {}
     for a in report.portfolios:
-        prefix = f"{a.label}: " if report.is_comparison else ""
-        notes += [
-            f"{prefix}{names.get(e.isin, e.isin)} ({pct(e.weight)}) left out: {e.reason}" for e in a.excluded
-        ]
-        notes += [prefix + readable_note(w, names) for w in a.warnings]
-    return list(dict.fromkeys(notes))
+        notes = [f"{names.get(e.isin, e.isin)} ({pct(e.weight)}) left out: {e.reason}" for e in a.excluded]
+        notes += [_plain(readable_note(w, names)) for w in a.warnings]
+        for n in dict.fromkeys(notes):
+            found.setdefault(n, []).append(a.label)
+    if not report.is_comparison:
+        return list(found)
+    every = len(report.portfolios)
+    return [
+        n if len(labels) == every else f"{n} ({' and '.join(labels)} only)" for n, labels in found.items()
+    ]
 
 
 @dataclass
@@ -244,6 +262,12 @@ def _future(pdf: FPDF, report: Report) -> None:
         rows = [[label] + [pct(a.horizons[m][label], True) for m in months] for label, _ in PERCENTILE_ROWS]
         _table(pdf, ["Outcome"] + [f"{m} months" for m in months], rows, [60] + [40] * len(months))
     pdf.ln(2)
+    if report.is_comparison:
+        _para(
+            pdf,
+            f"Possible returns over {report.horizon_months} months, side by side (same scale in each row):",
+            8.5,
+        )
     _image(pdf, charts.fan_png(report), 175)
     _image(pdf, charts.histogram_png(report), 175)
     _image(pdf, charts.bars_png(report), 175)
@@ -300,7 +324,7 @@ def build_pdf(report: Report, ctx: ReportContext, compress: bool = True) -> byte
     generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     lines = [f"Client: {ctx.client}"]
     for a, title in zip(report.portfolios, ctx.titles, strict=True):
-        lines.append(f"{a.label} portfolio: {title}" if report.is_comparison else f"Portfolio: {title}")
+        lines.append(f"{a.label}: {title}" if report.is_comparison else f"Portfolio: {title}")
     lines += [
         f"Prepared by {ctx.prepared_by}    Generated {generated}",
         f"Prices as of {report.prices_as_of}    History used {report.history_start} to "
