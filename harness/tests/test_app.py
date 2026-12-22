@@ -218,6 +218,37 @@ def test_model_saved_when_weights_add_to_100(env):
     )
 
 
+def _save_balanced(at):
+    at.session_state["model_picks"] = {
+        "INF879O01027": {"isin": "INF879O01027", "name": "PPFAS", "weight": 60.0},
+        "INF179K01CN1": {"isin": "INF179K01CN1", "name": "Gold", "weight": 40.0},
+    }
+    at.run()
+    at.text_input(key="model_label").set_value("Balanced")
+    [b for b in at.button if b.label == "Save model portfolio"][0].click().run()
+
+
+@pytest.mark.parametrize("choice", ["Replace it", "Save as a new copy", "Cancel"])
+def test_same_name_asks_replace_or_copy(env, choice):
+    db, _ = env
+    at = logged_in(page="Model portfolio")
+    _save_balanced(at)
+    _save_balanced(at)  # same name again
+    label = f"{date.today().isoformat()} \u2013 Balanced"
+    assert "Replace it or save as a new copy?" in texts(at)
+    store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
+    first = store.portfolios(kind="model")
+    assert len(first) == 1  # nothing saved yet
+    [b for b in at.button if b.label == choice][0].click().run()
+    labels = sorted(p.label for p in store.portfolios(kind="model"))
+    if choice == "Replace it":
+        assert labels == [label] and store.portfolios(kind="model")[0].id != first[0].id
+    elif choice == "Save as a new copy":
+        assert labels == [label, f"{label} (2)"]
+    else:
+        assert labels == [label] and "Replace it or save as a new copy?" not in texts(at)
+
+
 def test_model_refused_when_weights_dont_add_up(env):
     at = logged_in(page="Model portfolio")
     at.session_state["model_picks"] = {

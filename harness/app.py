@@ -496,19 +496,22 @@ def cas_page() -> None:
     if c1.button("Analyse this portfolio", disabled=not values, key="cas_analyse"):
         names = {h["isin"]: h["name"] for h in result["holdings"]}
         run_single(f"{label} (not saved)", values, client.nickname, None, extra_names=names, key="cas_report")
-    if c2.button("Save as the client's current portfolio", type="primary", disabled=not values):
-        try:
-            pid = store().save(label, "current", values, client.id)
-            SS["cas_saved"] = pid
-            SS.pop("cas_result", None)
-            SS.pop("cas_report", None)
-            SS["cas_flash"] = (
-                f"Saved {len(values)} holdings for {client.nickname} as {label}. "
-                "Open Analyse to see its report."
-            )
-            st.rerun()
-        except StoreError as exc:
-            st.error(str(exc))
+    saved = None
+    try:
+        if c2.button("Save as the client's current portfolio", type="primary", disabled=not values):
+            saved = _save_checked("cas_save", label, "current", values, client.id)
+        saved = saved or _duplicate_prompt("cas_save")
+    except StoreError as exc:
+        st.error(str(exc))
+    if saved:
+        pid, label = saved
+        SS["cas_saved"] = pid
+        SS.pop("cas_result", None)
+        SS.pop("cas_report", None)
+        SS["cas_flash"] = (
+            f"Saved {len(values)} holdings for {client.nickname} as {label}. Open Analyse to see its report."
+        )
+        st.rerun()
     if SS.get("cas_report"):
         show_report(SS["cas_report"])
 
@@ -572,13 +575,66 @@ def model_page() -> None:
             st.error("Weights must all be above 0% and add up to 100%.")
             return
         try:
-            store().save(label, "model", weights, client.id if client else None)
-            SS["model_picks"] = {}
-            SS.pop("model_editor", None)
-            SS["model_flash"] = f"Model saved: {label}."
-            st.rerun()
+            saved = _save_checked("model_save", label, "model", weights, client.id if client else None)
+            if saved:
+                _model_saved(saved[1])
         except StoreError as exc:
             st.error(str(exc))
+    try:
+        saved = _duplicate_prompt("model_save")
+        if saved:
+            _model_saved(saved[1])
+    except StoreError as exc:
+        st.error(str(exc))
+
+
+def _model_saved(label: str) -> None:
+    SS["model_picks"] = {}
+    SS.pop("model_editor", None)
+    SS["model_flash"] = f"Model saved: {label}."
+    st.rerun()
+
+
+def _save_checked(key: str, label: str, kind: str, weights: dict[str, float], client_id: str | None):
+    """Save, unless this client already has a portfolio of this kind with the same name: then ask
+    whether to replace it or keep both. Returns (id, label) once saved, else None."""
+    pending = SS.get(f"{key}_dup")
+    if pending is None:
+        existing = store().same_name(label, kind, client_id)
+        if existing is None:
+            return store().save(label, kind, weights, client_id), label
+        SS[f"{key}_dup"] = {
+            "label": label,
+            "kind": kind,
+            "weights": weights,
+            "client_id": client_id,
+            "old": existing.id,
+        }
+        st.rerun()
+    return None
+
+
+def _duplicate_prompt(key: str):
+    """The 'Replace it or save as a new copy?' question for a pending save. Returns (id, label)."""
+    pending = SS.get(f"{key}_dup")
+    if not pending:
+        return None
+    st.warning(
+        f"There's already a portfolio called **{pending['label']}**. Replace it or save as a new copy?"
+    )
+    c1, c2, c3 = st.columns(3)
+    args = (pending["kind"], pending["weights"], pending["client_id"])
+    if c1.button("Replace it", type="primary", key=f"{key}_replace"):
+        SS.pop(f"{key}_dup")
+        return store().replace(pending["old"], pending["label"], *args), pending["label"]
+    if c2.button("Save as a new copy", key=f"{key}_copy"):
+        SS.pop(f"{key}_dup")
+        label = store().copy_name(pending["label"], pending["kind"], pending["client_id"])
+        return store().save(label, *args), label
+    if c3.button("Cancel", key=f"{key}_cancel"):
+        SS.pop(f"{key}_dup")
+        st.rerun()
+    return None
 
 
 # -- analysis and the report -----------------------------------------------------------------------

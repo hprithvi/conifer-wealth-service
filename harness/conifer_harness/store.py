@@ -144,6 +144,30 @@ class PortfolioStore:
             raise StoreError(f"Couldn't save the holdings ({exc.status}); nothing was saved.") from None
         return row["id"]
 
+    def same_name(self, label: str, kind: str, client_id: str | None) -> Portfolio | None:
+        """An existing portfolio of this kind, for this client (or no client), with this exact name."""
+        label = " ".join(label.split())
+        for p in self.portfolios(kind=kind, client_id=client_id):
+            if p.client_id == client_id and p.label == label:
+                return p
+        return None
+
+    def copy_name(self, label: str, kind: str, client_id: str | None) -> str:
+        """'Name (2)', or the next free number, among this client's portfolios of this kind."""
+        taken = {p.label for p in self.portfolios(kind=kind, client_id=client_id) if p.client_id == client_id}
+        n = 2
+        while f"{label[:74]} ({n})" in taken:
+            n += 1
+        return f"{label[:74]} ({n})"
+
+    def replace(
+        self, old_id: str, label: str, kind: str, weights: dict[str, float], client_id: str | None
+    ) -> str:
+        """Save the new version first, then remove the old one, so a failure never loses both."""
+        new_id = self.save(label, kind, weights, client_id)
+        self.delete_portfolio(old_id)
+        return new_id
+
     def holdings(self, portfolio_id: str) -> dict[str, float]:
         rows = self.rest.select("holdings", {"portfolio_id": f"eq.{portfolio_id}"})
         return {r["isin"]: float(r["weight"]) for r in rows}
