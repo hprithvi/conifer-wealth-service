@@ -445,3 +445,22 @@ def test_a_real_interaction_before_30_minutes_keeps_the_login(clock):
     clock.t += 29 * 60
     at.run()
     assert at.sidebar.radio and "Why it matters" not in [t.label for t in at.tabs]
+
+
+def test_sample_statement_runs_the_same_confirm_and_save_steps(env, monkeypatch):
+    from conifer.ingest.master import get_master
+
+    monkeypatch.setattr(cas_flow, "get_master", get_master)  # the real instrument list
+    db, _ = env
+    store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
+    client = store.add_client("Client A")
+    at = logged_in(page="Read a CAS")
+    at.button(key="cas_sample").click().run()
+    assert not at.exception
+    assert "Sample statement: made-up holdings" in texts(at)
+    today = date.today().isoformat()
+    assert f"Client A \u2013 {today} \u2013 Sample CAS" in texts(at)
+    [b for b in at.button if b.label.startswith("Save as")][0].click().run()
+    assert "Saved 6 holdings for Client A" in texts(at)
+    [p] = store.portfolios(kind="current", client_id=client.id)
+    assert len(store.holdings(p.id)) == 6

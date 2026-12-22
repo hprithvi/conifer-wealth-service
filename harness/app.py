@@ -56,6 +56,7 @@ from conifer_harness.measures import (  # noqa: E402
     rows_for,
 )
 from conifer_harness.report import DISCLAIMER, TITLE, ReportContext, build_pdf, data_notes  # noqa: E402
+from conifer_harness.sample_cas import SAMPLE_BANNER, read_sample  # noqa: E402
 from conifer_harness.store import StoreError, prefixed_label  # noqa: E402
 from conifer_harness.supa import AuthError  # noqa: E402
 
@@ -414,7 +415,17 @@ def cas_page() -> None:
         )
         for i, f in enumerate(files or [])
     ]
-    if st.button("Read statements", type="primary", key="cas_read"):
+    buttons = st.container(horizontal=True)
+    read_clicked = buttons.button("Read statements", type="primary", key="cas_read")
+    if buttons.button(
+        "Try with a sample statement",
+        key="cas_sample",
+        help="Made-up holdings, so you can see the steps without a real CAS.",
+    ):
+        SS["cas_result"] = read_sample()
+        SS.pop("cas_saved", None)
+        SS.pop("cas_report", None)
+    if read_clicked:
         try:
             with st.spinner("Reading the statements…"):
                 SS["cas_result"] = read_statements(
@@ -434,6 +445,8 @@ def cas_page() -> None:
     totals = summarise(result)
     many = len(result.get("statements", [])) > 1
     noun = "statements" if many else "statement"
+    if result.get("sample"):
+        st.info(SAMPLE_BANNER, icon=":material/science:")
     st.subheader(f"{result['source']} {noun}, values as of {result['statementDate'] or 'unknown date'}")
     for w in result["warnings"]:
         st.warning(w)
@@ -503,7 +516,10 @@ def cas_page() -> None:
 
     values = values_by_isin(result, included, resolved)
     st.markdown("#### Save")
-    name = st.text_input("Portfolio name", value=f"CAS {result['statementDate'] or ''}".strip(), max_chars=60)
+    default_name = (
+        f"{'Sample CAS' if result.get('sample') else 'CAS'} {result['statementDate'] or ''}".strip()
+    )
+    name = st.text_input("Portfolio name", value=default_name, max_chars=60)
     label = prefixed_label(name, client.nickname, date.today())
     st.caption(f"Will be saved as: **{label}**")
     c1, c2 = st.columns(2)
