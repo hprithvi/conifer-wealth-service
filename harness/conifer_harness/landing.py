@@ -66,10 +66,12 @@ TAGLINE = (
 # (icon, title, one line, page to open after login, button)
 PLUGS = [
     (":material/fact_check:", "Get your portfolio's reality check",
-     "Upload a CAS: see how diversified it really is and what the next 6-12 months could bring.",
+     "Upload a Consolidated Account Statement (CAS): see how diversified it really is and what "
+     "the next 6-12 months could bring.",
      "Read a CAS", "Check my portfolio"),
     (":material/science:", "Build a model portfolio",
-     "No CAS needed: pick funds, ETFs and stocks, see the report, compare with a client's if you like.",
+     "No Consolidated Account Statement (CAS) needed: pick funds, ETFs and stocks, see the report, "
+     "compare with a client's if you like.",
      "Model portfolio", "Open the playground"),
 ]  # fmt: skip
 

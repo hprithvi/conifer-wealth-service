@@ -13,6 +13,7 @@ showWidgetBorder = true
 baseRadius = "10px"
 buttonRadius = "8px"
 font = "sans-serif"
+baseFontSize = 17                   # a little larger than Streamlit's 16 px, for easier reading
 headingFontWeights = [700, 700, 600, 600, 600, 600]
 greenColor = "#10B981"
 blueColor = "#2563EB"

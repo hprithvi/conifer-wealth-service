@@ -65,4 +65,30 @@ def glossary_html(items: list[tuple[str, str]], key: str) -> str:
         f'<li id="{key}-g-{anchor(term)}"><strong>{html.escape(term)}</strong>: {html.escape(text)}</li>'
         for term, text in items
     )
-    return f'<ul class="cw-gloss">{lis}</ul>'
+    # Collapsed by default. A metric-name link opens it: browsers open a closed <details> around
+    # the link's target (GLOSSARY_JS does it where a browser doesn't), then scroll and highlight.
+    return (
+        f'<details class="cw-gloss-box" id="{key}-glossary"><summary>Show what each measure means'
+        f'</summary><ul class="cw-gloss">{lis}</ul></details>'
+    )
+
+
+GLOSSARY_JS = """<script>
+(() => {
+  const doc = window.parent.document;
+  if (doc.__cwGloss) return;
+  doc.__cwGloss = true;
+  doc.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a.cw-metric");
+    if (!a) return;
+    const el = doc.getElementById(decodeURIComponent(a.getAttribute("href").slice(1)));
+    if (!el) return;
+    e.preventDefault();
+    const box = el.closest("details");
+    if (box) box.open = true;
+    doc.querySelectorAll(".cw-gloss li.cw-hit").forEach((li) => li.classList.remove("cw-hit"));
+    el.classList.add("cw-hit");
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+})();
+</script>"""

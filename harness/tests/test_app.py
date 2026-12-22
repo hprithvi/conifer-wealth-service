@@ -153,7 +153,37 @@ def test_add_client_and_reject_a_pan(env):
     at.text_input[0].set_value("ABCDE1234F")
     at.button[0].click().run()
     assert "looks like a PAN" in texts(at)
-    assert [e.label for e in at.expander] == ["Client A · 0 saved portfolio(s)"]
+    assert [e.label for e in at.expander] == ["Client A · 0 saved portfolio(s) · selected"]
+
+
+def test_the_selected_client_follows_the_user_across_pages(env):
+    db, _ = env
+    store = PortfolioStore(FakeRest(db, "uid-test-adviser-1@example.com"))
+    store.add_client("Client A")
+    store.add_client("Client B")
+    at = logged_in()
+    at.text_input[0].set_value("Client C")
+    at.button[0].click().run()  # a newly added client becomes the selection
+
+    def on(page, key):
+        at.sidebar.radio[0].set_value(page).run()
+        return at.selectbox(key=key)
+
+    assert on("Read a CAS", "cas_client").value.nickname == "Client C"
+    on("Read a CAS", "cas_client").set_value(store.clients()[0]).run()
+    picked = at.selectbox(key="cas_client").value.nickname
+    assert on("Analyse", "an_client").value.nickname == picked
+    assert on("Compare", "cmp_client").value.nickname == picked
+    model = on("Model portfolio", "model_client")
+    assert model.value.nickname == picked
+    model.set_value(None).run()  # a shared model doesn't change the selected client
+    assert at.selectbox(key="model_client").value is None
+    assert on("Compare", "cmp_client").value.nickname == picked
+    assert on("Model portfolio", "model_client").value is None
+    at.sidebar.radio[0].set_value("Clients").run()
+    assert [e.label for e in at.expander if e.label.endswith("selected")] == [
+        f"{picked} · 0 saved portfolio(s) · selected"
+    ]
 
 
 def test_cas_result_saved_as_clients_current_portfolio(env):

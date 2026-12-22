@@ -87,6 +87,36 @@ button[data-testid="stBaseButton-secondary"]:hover {{ border-color: {MUTED} !imp
 [class*="st-key-card"] [data-testid="stHeaderActionElements"], h5 [data-testid="stHeaderActionElements"] {{
   display: none;
 }}
+/* sidebar: the page list as full-width cards, the open page marked with a blue edge */
+[data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [role="radiogroup"] {{
+  width: 100% !important; gap: 8px;
+}}
+[data-testid="stSidebar"] [role="radiogroup"] > div {{ width: 100%; display: flex; }}
+[data-testid="stSidebar"] [data-testid="stRadioOption"] {{
+  flex: 1; box-sizing: border-box; margin: 0; padding: 12px 14px; border: 1px solid {BORDER};
+  border-radius: 10px;
+  background: {CARD}; cursor: pointer; transition: border-color .15s, background .15s;
+}}
+[data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:not([data-testid]) {{
+  display: none;
+}}
+[data-testid="stSidebar"] [data-testid="stRadioOption"] p {{
+  font-size: 1.1rem !important; font-weight: 500; color: #D4D4D4;
+}}
+[data-testid="stSidebar"] [data-testid="stRadioOption"] span[role="img"] {{
+  color: {MUTED}; margin-right: 8px; font-size: 1.3rem;
+}}
+[data-testid="stSidebar"] [data-testid="stRadioOption"]:hover {{
+  border-color: {MUTED}; background: #18202A;
+}}
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] {{
+  border-color: {BLUE}; border-left: 4px solid {BLUE}; background: rgba(29,78,216,0.16);
+}}
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] p,
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] span[role="img"] {{
+  color: {TEXT}; font-weight: 600;
+}}
+.st-key-side_foot {{ margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid {BORDER}; }}
 /* chips with a green dot */
 .cw-chips {{ display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 4px 0 8px; }}
 .cw-chip {{ display: inline-flex; align-items: center; gap: 8px; color: #E5E5E5; font-size: 0.95rem; }}
@@ -125,7 +155,12 @@ a.cw-metric {{
 }}
 a.cw-metric:hover {{ text-decoration-color: {TEXT} !important; }}
 .cw-gloss li {{ scroll-margin-top: 80px; margin-bottom: 4px; }}
-.cw-gloss li:target {{ background: rgba(37,99,235,0.18); border-radius: 6px; }}
+.cw-gloss li:target, .cw-gloss li.cw-hit {{
+  background: rgba(37,99,235,0.18); border-radius: 6px; box-shadow: -6px 0 0 rgba(37,99,235,0.18);
+}}
+.cw-gloss-box {{ border: 1px solid {BORDER}; border-radius: 10px; padding: 10px 16px; background: {CARD}; }}
+.cw-gloss-box > summary {{ cursor: pointer; font-weight: 600; color: {TEXT}; }}
+.cw-gloss-box[open] > summary {{ margin-bottom: 10px; }}
 .cw-glance-row {{ line-height: 1.9; }}
 .cw-accent {{ color: {GREEN}; }}
 .cw-brand {{ font-weight: 700; font-size: 1.35rem; letter-spacing: -0.02em; }}

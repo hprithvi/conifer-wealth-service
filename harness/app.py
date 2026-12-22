@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -348,8 +349,9 @@ def clients_page() -> None:
         nickname = st.text_input("New client nickname", max_chars=40)
         if st.form_submit_button("Add client"):
             try:
-                store().add_client(nickname)
-                st.success(f"Added {nickname.strip()}.")
+                added = store().add_client(nickname)
+                SS[CLIENT_KEY] = added.id  # a new client becomes the selected one
+                st.success(f"Added {added.nickname}. It's now the selected client on every page.")
             except StoreError as exc:
                 st.error(str(exc))
     clients = store().clients()
@@ -357,9 +359,14 @@ def clients_page() -> None:
         st.info("No clients yet.")
         return
     portfolios = store().portfolios()
+    selected = SS.get(CLIENT_KEY)
     for c in clients:
         mine = [p for p in portfolios if p.client_id == c.id]
-        with st.expander(f"{c.nickname} · {len(mine)} saved portfolio(s)"):
+        tag = " · selected" if c.id == selected else ""
+        with st.expander(f"{c.nickname} · {len(mine)} saved portfolio(s){tag}", expanded=c.id == selected):
+            if c.id != selected and st.button("Select this client", key=f"sel_{c.id}"):
+                SS[CLIENT_KEY] = c.id
+                st.rerun()
             for p in mine:
                 cols = st.columns([4, 2, 1])
                 cols[0].write(f"**{p.label}**  ({p.kind})")
@@ -372,16 +379,38 @@ def clients_page() -> None:
                 st.rerun()
 
 
+CLIENT_KEY = "client_id"  # the selected client, kept across every page until the user picks another
+
+
+def _client_picked(key: str) -> None:
+    c = SS.get(key)
+    SS[f"{key}_shared"] = c is None  # "Any client" on the model page doesn't change the selection
+    if c is not None:
+        SS[CLIENT_KEY] = c.id
+
+
 def pick_client(key: str, allow_none: bool = False):
+    """The client picker on each page. One selection is shared by all pages: a client picked (or
+    added) anywhere stays selected until the user picks another."""
     clients = store().clients()
     options = ([None] if allow_none else []) + clients
     if not options:
         st.warning("Add a client on the Clients page first.")
         return None, False
+    by_id = {c.id: c for c in clients}
+    if allow_none and SS.get(f"{key}_shared"):
+        SS[key] = None
+    elif SS.get(CLIENT_KEY) in by_id:
+        SS[key] = by_id[SS[CLIENT_KEY]]
+    elif clients:
+        SS[key] = clients[0]
+        SS[CLIENT_KEY] = clients[0].id
     choice = st.selectbox(
         "Client",
         options,
         key=key,
+        on_change=_client_picked,
+        args=(key,),
         format_func=lambda c: "Any client (shared model)" if c is None else c.nickname,
     )
     return choice, True
@@ -951,8 +980,18 @@ def show_report(data: dict, key: str = "report") -> None:
         n += 1
     st.subheader(f"{n}. What these measures mean")
     st.markdown(tables.glossary_html(terms, key), unsafe_allow_html=True)
+    components.html(tables.GLOSSARY_JS, height=0)
     _download(data, f"{key}_bottom")
     st.caption(DISCLAIMER)
+
+
+PAGE_ICONS = {
+    "Clients": ":material/group:",
+    "Read a CAS": ":material/upload_file:",
+    "Model portfolio": ":material/tune:",
+    "Analyse": ":material/insights:",
+    "Compare": ":material/compare_arrows:",
+}
 
 
 # -- routing --------------------------------------------------------------------------------------
@@ -968,10 +1007,18 @@ else:
     }
     with st.sidebar:
         st.markdown(theme.BRAND, unsafe_allow_html=True)
-        st.caption(f"Logged in as {SS['session'].email}")
-        choice = st.radio("Page", list(PAGES), key="page")
-        if st.button("Log out"):
-            log_out("You're logged out.")
-            st.rerun()
+        choice = st.radio(
+            "Page",
+            list(PAGES),
+            key="page",
+            label_visibility="collapsed",
+            format_func=lambda p: f"{PAGE_ICONS[p]} {p}",
+            width="stretch",
+        )
+        with st.container(key="side_foot"):
+            st.caption(f"Logged in as {SS['session'].email}")
+            if st.button("Log out", icon=":material/logout:", use_container_width=True):
+                log_out("You're logged out.")
+                st.rerun()
     idle_watch()
     PAGES[choice]()
