@@ -30,6 +30,7 @@ except ModuleNotFoundError:
 from datetime import date  # noqa: E402
 
 from conifer_harness import charts, landing, services  # noqa: E402
+from conifer_harness.landing_charts import together_illustration  # noqa: E402
 
 CAS_IMAGE_DIR = Path(__file__).parent / "static" / "cas"
 from conifer_harness.analysis import (  # noqa: E402
@@ -169,16 +170,38 @@ def price_dates(day: str) -> tuple[str, str] | None:
         return None
 
 
+def _cards(items, columns: int) -> None:
+    """Icon cards: items are (icon, title, line)."""
+    for start in range(0, len(items), columns):
+        cols = st.columns(columns)
+        for col, (icon, title, line) in zip(cols, items[start : start + columns], strict=False):
+            with col.container(border=True):
+                st.markdown(f"##### {icon} {title}")
+                st.caption(line)
+
+
+def _steps(items) -> None:
+    """Numbered step cards in a row: items are (icon, label)."""
+    cols = st.columns(len(items))
+    for n, (col, (icon, label)) in enumerate(zip(cols, items, strict=True), 1):
+        with col.container(border=True):
+            st.markdown(f"**{n}** &nbsp;{icon}&nbsp; **{label}**")
+
+
 def landing_page() -> None:
     st.title("Conifer Wealth")
     st.markdown(f"### {landing.HEADLINE}")
-    st.markdown(landing.TAGLINE)
+    with st.container(border=True):
+        parts = " &nbsp;**+**&nbsp; ".join(f"{icon} **{label}**" for icon, label in landing.HERO_TILES)
+        st.markdown(f"#### {parts} &nbsp;**→**&nbsp; :material/join: **One portfolio**")
+    st.caption(landing.TAGLINE)
+
     cols = st.columns(2)
-    for col, (title, text, page, button) in zip(cols, landing.PLUGS, strict=True):
+    for col, (icon, title, text, page, button) in zip(cols, landing.PLUGS, strict=True):
         with col.container(border=True):
-            st.subheader(title)
+            st.subheader(f"{icon} {title}")
             st.write(text)
-            if st.button(button, key=f"plug_{page}"):
+            if st.button(button, key=f"plug_{page}", type="primary"):
                 SS["after_login"] = page
                 SS["flash"] = f"Log in to continue to {title.lower()}."
     with st.container(border=True):
@@ -189,14 +212,25 @@ def landing_page() -> None:
         ["Why it matters", "What it does", "Sample report", "Data privacy", "How to get a CAS", "Contact us"]
     )
     with why:
-        st.markdown(landing.WHY)
+        left, right = st.columns([2, 3])
+        left.markdown(landing.WHY_SHORT)
+        right.plotly_chart(
+            together_illustration(),
+            use_container_width=True,
+            key="why_chart",
+            config={"displayModeBar": False},
+        )
+        st.markdown("##### Conifer scores every portfolio on")
+        _cards(landing.SCORES, 3)
     with what:
-        st.markdown("\n".join(f"- {f}" for f in landing.FEATURES))
+        st.markdown("##### How it works")
+        _steps(landing.WORKFLOW)
+        st.markdown("##### What you get")
+        _cards(landing.FEATURES, 3)
     with sample:
         st.info(
-            "This is a **dummy portfolio**, not a real client: three mutual funds, a gold ETF and a "
-            "stock, analysed together on real market prices with exactly the same code as your own "
-            "reports."
+            "A **dummy portfolio**, not a real client: three mutual funds, a gold ETF and a stock, "
+            "analysed together on real prices with the same code as your own reports."
         )
         data = sample_report(today)
         if data is None:
@@ -204,34 +238,58 @@ def landing_page() -> None:
         else:
             show_report(data, key="sample")
     with privacy:
-        st.success(landing.PRIVACY_SUMMARY)
-        st.markdown("**What Conifer stores**")
-        st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_STORED))
-        st.markdown("**What Conifer never stores**")
-        st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_NOT_STORED))
-        st.markdown("**Also**")
-        st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_OTHER))
+        st.success(
+            ":material/lock: **No names, no PAN, no statements.** "
+            "Only which funds and stocks, and their % weights."
+        )
+        kept, never = st.columns(2)
+        with kept.container(border=True):
+            st.markdown("#### :material/check_circle: Stored")
+            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_KEPT_SHORT))
+        with never.container(border=True):
+            st.markdown("#### :material/block: Never stored")
+            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_NEVER_SHORT))
+        with st.expander("The details"):
+            st.markdown(landing.PRIVACY_SUMMARY)
+            st.markdown("**What Conifer stores**")
+            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_STORED))
+            st.markdown("**What Conifer never stores**")
+            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_NOT_STORED))
+            st.markdown("**Also**")
+            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_OTHER))
     with cas:
-        st.info(landing.CAS_COVERAGE)
-        for title, (url, steps) in landing.CAS_STEPS.items():
-            st.markdown(f"**{title}**")
-            st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
-            st.markdown(f"[Open the official page]({url})")
+        _cards(landing.CAS_FLOW, 3)
+        with st.expander("Which statement covers what"):
+            st.markdown(landing.CAS_COVERAGE)
+        for n, (title, (url, steps)) in enumerate(landing.CAS_STEPS.items()):
             images = landing.CAS_IMAGES.get(title)
-            if images:
-                for name, caption in images:
-                    st.image(str(CAS_IMAGE_DIR / name), caption=caption)
+            with st.expander(title, expanded=n == 0):
+                if images:
+                    done = 0
+                    for name, caption, upto in images:
+                        text_col, img_col = st.columns([2, 3])
+                        with text_col:
+                            for k in range(done, upto):
+                                st.markdown(f"**{k + 1}.** {steps[k]}")
+                        img_col.image(str(CAS_IMAGE_DIR / name), caption=caption)
+                        done = upto
+                    for k in range(done, len(steps)):
+                        st.markdown(f"**{k + 1}.** {steps[k]}")
+                else:
+                    st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
+                st.markdown(f"[Open the official page]({url})")
+    with contact:
+        with st.container(border=True):
+            st.markdown("#### :material/mail: Questions, feedback or a demo for your team?")
+            st.link_button(
+                f"Email {landing.CONTACT_EMAIL}", f"mailto:{landing.CONTACT_EMAIL}", type="primary"
+            )
 
     st.divider()
-    st.markdown(landing.methodology(services.risk_free().describe()))
     dates = price_dates(today)
-    if dates:
-        st.markdown(landing.data_sources(*dates))
-    with contact:
-        st.markdown("Questions, feedback or a demo for your team? Write to us.")
-        st.link_button(f"Email {landing.CONTACT_EMAIL}", f"mailto:{landing.CONTACT_EMAIL}", type="primary")
-    st.markdown(f"**Contact us:** [{landing.CONTACT_EMAIL}](mailto:{landing.CONTACT_EMAIL})")
-    st.caption(DISCLAIMER)
+    for icon, line in landing.footer_rows(services.risk_free().describe(), *(dates or (None, None))):
+        st.caption(f"{icon} {line}")
+    st.caption(f":material/mail: [{landing.CONTACT_EMAIL}](mailto:{landing.CONTACT_EMAIL}) · {DISCLAIMER}")
 
 
 # -- clients --------------------------------------------------------------------------------------

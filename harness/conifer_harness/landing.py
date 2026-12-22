@@ -22,22 +22,24 @@ TAGLINE = (
     "See how a whole portfolio really behaves: how its holdings move together, and what could happen next."
 )
 
+# (icon, title, one line, page to open after login, button)
 PLUGS = [
-    (
-        "Check your current portfolio",
-        "Upload a client's CAS and get a reality check: how diversified the holdings really are, how "
-        "much the value swings, and a range of possible outcomes over the next 3, 6 and 12 months.",
-        "Read a CAS",
-        "Check a portfolio",
-    ),
-    (
-        "Playground",
-        "Build model portfolios from mutual funds, ETFs and stocks, then compare one against a "
-        "client's holdings side by side, with the places where the model does better highlighted.",
-        "Model portfolio",
-        "Open the playground",
-    ),
-]
+    (":material/fact_check:", "Check your current portfolio",
+     "Upload a CAS: see how diversified it really is and what the next 3-12 months could bring.",
+     "Read a CAS", "Check a portfolio"),
+    (":material/science:", "Playground",
+     "Build model portfolios and compare them with a client's, side by side.",
+     "Model portfolio", "Open the playground"),
+]  # fmt: skip
+
+HERO_TILES = [(":material/savings:", "Mutual funds"), (":material/candlestick_chart:", "ETFs"),
+              (":material/show_chart:", "Stocks")]  # fmt: skip
+
+WHY_SHORT = (
+    "**A portfolio is not just the sum of its parts.** Two holdings that each swing a lot can swing "
+    "far less together, when one tends to rise as the other falls. Conifer measures how your "
+    "holdings move together, not just how each one does."
+)
 
 WHY = """
 **A portfolio is not just the sum of its parts.**
@@ -53,25 +55,48 @@ and how often they offset each other, then simulates thousands of possible futur
 market history to show the range of outcomes, not a single guess.
 """
 
+# (icon, title, one line) for the feature cards
 FEATURES = [
-    "Mutual funds, ETFs and stocks analysed together, in one portfolio and one report, instead of "
-    "a separate view for each.",
-    "Read your CAMS+KFintech and NSDL/CDSL statements together, in memory, and combine them into "
-    "one portfolio: funds held in both are counted once, demat holdings are added, and a table "
-    "shows where each holding came from.",
-    "Match every line to a fund or stock, and let you fix the few it can't match.",
-    "Keep clients by nickname only, each adviser seeing only their own clients.",
-    "A full report for one portfolio: components and asset-type split, daily and annual volatility, "
-    "past return, largest past fall, Sharpe ratio, and three diversification scores.",
-    "A correlation matrix showing which holdings move together (portfolios of up to 6 holdings).",
-    "Possible future returns from 10,000 simulations: bottom 5% to top 5% over 3, 6 and 12 months, "
-    "a fan chart of possible paths, and the spread of 12-month outcomes.",
-    "Model portfolios built from search, compared side by side with a client's holdings, with the "
-    "figures where the model does better highlighted and a plain-language verdict.",
-    "Every report on screen first, then downloadable as a PDF with a one-line meaning for each measure.",
-    "Price data checks: holdings with stale or broken prices are left out and named, and "
-    "unadjusted stock splits and bonuses are corrected.",
+    (":material/category:", "All in one place",
+     "Mutual funds, ETFs and stocks analysed together, in one portfolio and one report."),
+    (":material/description:", "Whole portfolio from statements",
+     "CAMS+KFintech and NSDL/CDSL statements read together; holdings in both are counted once."),
+    (":material/monitoring:", "The full risk picture",
+     "Volatility, past return, largest past fall, Sharpe ratio and three diversification scores."),
+    (":material/hub:", "How holdings move together",
+     "A correlation matrix showing which holdings rise and fall together (up to 6 holdings)."),
+    (":material/timeline:", "Possible futures",
+     "10,000 simulations: bottom 5% to top 5% over 3, 6 and 12 months, with a fan chart of paths."),
+    (":material/compare_arrows:", "Model vs current",
+     "Build a model portfolio and compare it with a client's, with the better figures highlighted."),
+    (":material/picture_as_pdf:", "On screen, then PDF",
+     "Every report shows on screen first, then downloads as a PDF with a one-line meaning per measure."),
+]  # fmt: skip
+
+WORKFLOW = [
+    (":material/upload_file:", "Upload CAS"),
+    (":material/checklist:", "Confirm holdings"),
+    (":material/insights:", "See the report"),
+    (":material/compare_arrows:", "Compare with a model"),
+    (":material/download:", "Download PDF"),
 ]
+
+CAS_FLOW = [
+    (":material/savings:", "CAMS+KFintech CAS", "Mutual fund folios"),
+    (":material/account_balance:", "NSDL or CDSL CAS", "Stocks, ETFs, funds in demat"),
+    (":material/join:", "Upload both together", "One portfolio, nothing counted twice"),
+]
+
+SCORES = [
+    (":material/pie_chart:", "Spread", "Is money spread evenly, or piled into a few holdings?"),
+    (":material/call_split:", "Independence", "Do the holdings move differently from each other day to day?"),
+    (":material/swap_vert:", "Offset", "On days some holdings fall, do others rise and cushion the fall?"),
+]
+
+PRIVACY_KEPT_SHORT = ["Your login email", "Client nickname", "Portfolio name",
+                      "Each holding's ISIN and % weight", "Report settings (horizon, dates)"]  # fmt: skip
+PRIVACY_NEVER_SHORT = ["The CAS PDF and its password", "Names, PAN, address, email, phone",
+                       "Folio and demat account numbers", "Units held and rupee values"]  # fmt: skip
 
 PRIVACY_SUMMARY = (
     "Conifer never stores a client's name, PAN or any other personal detail. For each holding it keeps "
@@ -154,13 +179,27 @@ CAS_STEPS = {
 # Screenshots shown under a section's steps, from harness/static/cas/.
 CAS_IMAGES = {
     "Mutual funds: CAMS": [
-        ("cams-1-statements.jpg", "On camsonline.com > Statements, select CAS - CAMS+KFintech."),
+        ("cams-1-statements.jpg", "On camsonline.com > Statements, select CAS - CAMS+KFintech.", 2),
         (
             "cams-2-form.jpg",
             "Choose Summary, today's date, without zero balance folios; enter the email and set a password.",
+            8,
         ),
     ],
 }
+
+
+def footer_rows(repo_rate_text: str, first: str | None, last: str | None) -> list[tuple[str, str]]:
+    rows = [
+        (":material/casino:", "Monte Carlo by block bootstrap of real daily returns: 10,000 runs, a fixed "
+         "seed per login."),
+        (":material/percent:", f"Sharpe ratios use the {repo_rate_text} as the risk-free rate."),
+    ]  # fmt: skip
+    if first and last:
+        rows.append((":material/database:", f"End-of-day prices from {first} to {last}: fund NAVs from "
+                     "AMFI (via mfapi.in), stock and ETF closes from NSE."))  # fmt: skip
+    return rows
+
 
 CONTACT_EMAIL = "contact@coniferwealth.in"
 
