@@ -11,6 +11,7 @@ AMFI code from the instrument master.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -20,6 +21,25 @@ from typing import Any, Protocol
 import pandas as pd
 
 HISTORY_YEARS = 3
+
+# The prices database files exchange-traded funds that came from the AMFI scheme list under
+# asset_type 'mutual_fund'; their AMFI sub-category ("Other Scheme - Gold ETF", "Other Scheme -
+# Other  ETFs") says what they are. Funds of funds that hold ETFs are "FoF ...", so they stay funds.
+_ETF_CATEGORY = re.compile(r"\bETFs?\b", re.I)
+
+
+def instrument_kind(asset_type: str | None, category: str | None) -> str:
+    """mutual_fund | etf | stock, correcting ETFs that the database lists as mutual funds."""
+    kind = asset_type or "mutual_fund"
+    if kind == "mutual_fund" and category and _ETF_CATEGORY.search(category):
+        return "etf"
+    return kind
+
+
+def _listing(
+    isin: str, asset_type: str | None, symbol: str | None, name: str, category: str | None
+) -> Listing:
+    return Listing(isin, instrument_kind(asset_type, category), symbol, name, category)
 
 
 @dataclass(frozen=True)
@@ -84,17 +104,18 @@ class PostgresPrices:
         words = [w for w in words if w]
         if not words:
             return []
-        word_sql = " and ".join(["(name ilike %s or symbol ilike %s)"] * len(words))
+        word_sql = " and ".join(["(a.name ilike %s or a.symbol ilike %s)"] * len(words))
         params: list[Any] = [p for w in words for p in (f"%{w}%", f"%{w}%")]
         squashed = "".join(text.split()).upper()
         # word_sql holds only "%s" placeholders; every value is passed as a parameter.
         query = (
-            "select isin, asset_type, symbol, name from assets "  # noqa: S608
-            f"where is_active is not false and (({word_sql}) or isin = %s) "
-            "order by (upper(symbol) = %s) desc, (name ilike %s) desc, length(name), name limit %s"
+            "select a.isin, a.asset_type, a.symbol, a.name, mf.sub_category from assets a "  # noqa: S608
+            "left join mutual_funds mf on mf.isin = a.isin "
+            f"where a.is_active is not false and (({word_sql}) or a.isin = %s) "
+            "order by (upper(a.symbol) = %s) desc, (a.name ilike %s) desc, length(a.name), a.name limit %s"
         )
         rows = self._rows(query, (*params, squashed, squashed, f"{words[0]}%", limit))
-        return [Listing(*r) for r in rows]
+        return [_listing(*r) for r in rows]
 
     def names(self, isins: Iterable[str]) -> dict[str, Listing]:
         isins = sorted(set(isins))
@@ -105,7 +126,7 @@ class PostgresPrices:
             "left join mutual_funds mf on mf.isin = a.isin where a.isin = any(%s)",
             (isins,),
         )
-        return {r[0]: Listing(*r) for r in rows}
+        return {r[0]: _listing(*r) for r in rows}
 
     def date_range(self) -> tuple[date, date]:
         """Earliest and latest end-of-day price in the database."""

@@ -3,7 +3,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from conifer_harness.prices import PostgresPrices, configure_read_only, to_frame
+from conifer_harness.prices import PostgresPrices, configure_read_only, instrument_kind, to_frame
 
 
 class FakeCursor:
@@ -122,3 +122,34 @@ def test_date_range_reads_earliest_and_latest_price():
     p = PostgresPrices("postgresql://old", connect=lambda url: conn)
     assert p.date_range() == (date(2023, 2, 16), date(2026, 12, 21))
     assert conn.statements[-1][0].lower().startswith("select min(date), max(date) from price_history")
+
+
+@pytest.mark.parametrize(
+    ("asset_type", "category", "kind"),
+    [
+        ("mutual_fund", "Other Scheme - Gold ETF", "etf"),
+        ("mutual_fund", "Other Scheme - Other  ETFs", "etf"),
+        ("mutual_fund", "Other Scheme - FoF Domestic", "mutual_fund"),
+        ("mutual_fund", "Equity Scheme - Flexi Cap Fund", "mutual_fund"),
+        ("mutual_fund", None, "mutual_fund"),
+        ("etf", None, "etf"),
+        ("stock", None, "stock"),
+    ],
+)
+def test_instrument_kind_reads_etfs_from_the_amfi_category(asset_type, category, kind):
+    assert instrument_kind(asset_type, category) == kind
+
+
+def test_search_and_names_label_listed_etfs_as_etfs():
+    rows = [
+        ("INF204KB14I2", "mutual_fund", "NIFTYBEES", "NIPINDETFNIFTYBEES", "Other Scheme - Other  ETFs"),
+        ("INF879O01027", "mutual_fund", "122639", "Parag Parikh Flexi Cap", "Equity Scheme - Flexi Cap Fund"),
+    ]
+    conn = FakeConn(lambda sql, params: rows)
+    p = PostgresPrices("x", connect=lambda u: conn)
+    assert [x.kind for x in p.search("nifty")] == ["etf", "mutual_fund"]
+    assert p.search("nifty")[0].category == "Other Scheme - Other  ETFs"
+    assert {i: x.kind for i, x in p.names(["INF204KB14I2", "INF879O01027"]).items()} == {
+        "INF204KB14I2": "etf",
+        "INF879O01027": "mutual_fund",
+    }
