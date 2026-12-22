@@ -11,6 +11,8 @@ from enum import StrEnum
 
 import pandas as pd
 
+from conifer.engine.returns import MAX_RETURN_GAP_DAYS
+
 
 class Severity(StrEnum):
     BLOCK = "block"  # series must not be used
@@ -39,7 +41,7 @@ class QualityReport:
 class QualityRules:
     min_history_days: int = 252  # about one year of trading days
     max_daily_move: float = 0.20  # a 20% one-day move is checked, not trusted
-    max_gap_calendar_days: int = 10  # holidays rarely exceed this
+    max_gap_calendar_days: int = MAX_RETURN_GAP_DAYS  # returns across a longer gap are left out
     max_flat_run: int = 5  # identical consecutive prices suggest a stale feed
     max_missing_share: float = 0.05
 
@@ -87,8 +89,11 @@ def check_series(asset_id: str, prices: pd.Series, rules: QualityRules | None = 
         gaps = clean.index.to_series().diff().dt.days.dropna()
         long_gaps = gaps[gaps > rules.max_gap_calendar_days]
         if not long_gaps.empty:
+            # name each gap by its last price before and first price after: "2026-03-03 to 2026-03-20"
+            pos = clean.index.get_indexer(long_gaps.index)
+            spans = ", ".join(f"{clean.index[i - 1]:%Y-%m-%d} to {clean.index[i]:%Y-%m-%d}" for i in pos[:3])
             add(Issue("date_gap", Severity.WARN,
-                      f"{len(long_gaps)} gaps longer than {rules.max_gap_calendar_days} days"))
+                      f"{len(long_gaps)} gaps longer than {rules.max_gap_calendar_days} days: {spans}"))
 
         run = longest_flat_run(clean)
         if run > rules.max_flat_run:
