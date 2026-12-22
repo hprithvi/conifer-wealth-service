@@ -109,7 +109,7 @@ FEATURES = [
     (":material/hub:", "How holdings move together",
      "A correlation matrix showing which holdings rise and fall together (up to 6 holdings)."),
     (":material/timeline:", "Possible futures",
-     "10,000 simulations: bottom 5% to top 5% over 6 and 12 months, with a fan chart of paths."),
+     "10,000 simulations: bottom 10%, median and top 10% over 6 and 12 months, with a fan chart of paths."),
     (":material/compare_arrows:", "Model vs current",
      "Build a model portfolio and compare it with a client's, with the better figures highlighted."),
 ]  # fmt: skip

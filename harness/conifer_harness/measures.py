@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from conifer_harness.analysis import PortfolioAnalysis, Report
+from conifer_harness.analysis import PERCENTILE_ROWS, PortfolioAnalysis, Report
 
 HIGHER, LOWER = "higher", "lower"
 
@@ -119,7 +119,6 @@ OTHER = [
 
 def return_measures(months: int) -> list[Measure]:
     """Rows of the possible-returns table for one horizon; every one is larger-is-better."""
-    from conifer_harness.analysis import PERCENTILE_ROWS
 
     return [
         Measure(
@@ -136,10 +135,10 @@ def return_measures(months: int) -> list[Measure]:
 
 EXTRA_GLOSSARY = [
     (
-        "Possible returns (bottom 5% ... top 5%)",
-        "Out of 10,000 simulated futures, the return that only 5% (or 10%) did worse than, the middle "
-        "one (median), the average (mean), and the returns only the best 20% or 5% beat. "
-        "Larger is better for every row.",
+        "Possible returns (bottom 10%, median, top 10%)",
+        "Out of 10,000 simulated futures: the return that only the worst 10% did worse than (the bad "
+        "case), the middle one (median), the average (mean), and the return that only the best 10% "
+        "beat (the good case). Larger is better for every row.",
     ),
     (
         "Chance of a loss",
@@ -147,8 +146,8 @@ EXTRA_GLOSSARY = [
     ),
     (
         "Fan chart",
-        "The shaded bands hold the middle 50% and the middle 90% of simulated paths; the line is the "
-        "median. A narrower fan means a more predictable outcome.",
+        "The shaded band runs from the bottom 10% to the top 10% of simulated paths (the middle 80%); "
+        "the line is the median. A narrower fan means a more predictable outcome.",
     ),
     (
         "Correlation",
@@ -190,8 +189,8 @@ def rows_for(report: Report, measures: list[Measure]) -> list[Row]:
 
 GLANCE = [  # (label, how to read it, larger is better)
     ("Median return", "Median", True),
-    ("Bad case (bottom 5%)", "Bottom 5%", True),
-    ("Good case (top 5%)", "Top 5%", True),
+    ("Bad case (bottom 10%)", "Bottom 10%", True),
+    ("Good case (top 10%)", "Top 10%", True),
     ("Chance of a loss", None, False),
 ]
 
@@ -221,7 +220,7 @@ def glossary_term(label: str) -> str | None:
     """The glossary entry a metric name links to, or None."""
     if label in {m.label for m in VOLATILITY + OTHER} or label == "Chance of a loss":
         return label
-    returns = {"Bottom 5%", "Bottom 10%", "Median", "Mean", "Top 20%", "Top 5%"}
+    returns = {label for label, _ in PERCENTILE_ROWS}
     if label in returns or label in {g[0] for g in GLANCE[:3]}:
         return EXTRA_GLOSSARY[0][0]
     return None

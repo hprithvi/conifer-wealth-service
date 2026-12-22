@@ -28,7 +28,7 @@ PIE = [  # brand greens and blues first, then supporting hues
 ]  # fmt: skip
 VOL_BANDS_UI = [(0, 15, "#10B981", "Low"), (15, 25, "#F59E0B", "Moderate"), (25, 50, "#EF4444", "High")]
 VOL_BANDS = [(0, 15, "#C8E6C9", "Low"), (15, 25, "#FFF59D", "Moderate"), (25, 50, "#FFCDD2", "High")]
-BAR_ROWS = ["Bottom 10%", "Median", "Top 20%", "Mean"]
+BAR_ROWS = ["Bottom 10%", "Median", "Top 10%", "Mean"]
 
 
 def short(name: str, n: int = 38) -> str:
@@ -191,15 +191,15 @@ def correlation_key(corr: pd.DataFrame, names: dict[str, str]) -> list[str]:
 
 
 # -- future returns -------------------------------------------------------------------------------
-MARKS_UI = (("Bottom 10%", "#F59E0B"), ("Median", "#FAFAFA"), ("Top 20%", "#93C5FD"))
-MARKS_PNG = (("Bottom 10%", "#B45309"), ("Median", "#111111"), ("Top 20%", "#1D4ED8"))
+MARKS_UI = (("Bottom 10%", "#F59E0B"), ("Median", "#FAFAFA"), ("Top 10%", "#93C5FD"))
+MARKS_PNG = (("Bottom 10%", "#B45309"), ("Median", "#111111"), ("Top 10%", "#1D4ED8"))
 
 
 def _fan_range(report: Report) -> list[float]:
     """One y-axis range for every portfolio's fan, so side-by-side fans compare directly."""
-    lo = min(float(a.fan.bands[5].min()) for a in report.portfolios) * 100
-    hi = max(float(a.fan.bands[95].max()) for a in report.portfolios) * 100
-    pad = (hi - lo) * 0.06
+    lo = min(float(a.fan.bands[10].min()) for a in report.portfolios) * 100
+    hi = max(float(a.fan.bands[90].max()) for a in report.portfolios) * 100
+    pad = (hi - lo) * 0.25  # room for the sample paths that stray outside the band
     return [lo - pad, hi + pad]
 
 
@@ -228,7 +228,7 @@ def fan_ui(report: Report, i: int = 0) -> go.Figure:
                 opacity=0.3, showlegend=False, hoverinfo="skip",
             )
         )  # fmt: skip
-    for lo, hi, op, name in ((5, 95, 0.22, "5-95% of outcomes"), (25, 75, 0.45, "25-75% of outcomes")):
+    for lo, hi, op, name in ((10, 90, 0.35, "Middle 80% of outcomes (bottom 10% to top 10%)"),):
         fig.add_trace(
             go.Scatter(
                 x=x, y=f.bands[hi] * 100, mode="lines", line={"width": 0}, showlegend=False, hoverinfo="skip"
@@ -282,7 +282,7 @@ PATTERN_B_UI = {"shape": "/", "size": 7, "solidity": 0.25}
 
 
 def histogram_ui(report: Report, i: int = 0) -> go.Figure:
-    """Smooth spread of final returns for one portfolio, with bottom 10% / median / top 20% marked.
+    """Smooth spread of final returns for one portfolio, with bottom 10% / median / top 10% marked.
     Shared axes across a comparison's panels."""
     a, c = report.portfolios[i], COLORS[i]
     grid, dens = _density_grid(report)
@@ -324,8 +324,7 @@ def fan_png(report: Report) -> bytes:
         x = _fan_x(f)
         for path in f.sample_paths:
             ax.plot(x, path * 100, color=c, lw=0.5, alpha=0.15)
-        ax.fill_between(x, f.bands[5] * 100, f.bands[95] * 100, color=c, alpha=0.15, lw=0, label="5-95%")
-        ax.fill_between(x, f.bands[25] * 100, f.bands[75] * 100, color=c, alpha=0.3, lw=0, label="25-75%")
+        ax.fill_between(x, f.bands[10] * 100, f.bands[90] * 100, color=c, alpha=0.25, lw=0, label="10-90%")
         ax.plot(x, f.bands[50] * 100, color=c, lw=2.2, ls="--" if i == 1 else "-", label="Median")
         ax.axhline(0, color="#888", lw=0.8)
         ax.set_xlabel("Months from today", fontsize=8)

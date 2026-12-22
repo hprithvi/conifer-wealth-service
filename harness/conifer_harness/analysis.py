@@ -25,15 +25,14 @@ MAX_FILL_DAYS = 5  # a fund that skips a day or two (holiday NAVs) keeps its las
 TABLE_HORIZONS = (6, 12)  # months shown in the "possible returns" table
 DEFAULT_HORIZON = 12
 MAX_CORRELATION_ASSETS = 6  # above this the correlation matrix is left out of the report
+# Three percentiles everywhere: the bottom 10%, the median and the top 10% (plus the mean).
 PERCENTILE_ROWS: list[tuple[str, float | None]] = [
-    ("Bottom 5%", 5),
     ("Bottom 10%", 10),
     ("Median", 50),
     ("Mean", None),
-    ("Top 20%", 80),
-    ("Top 5%", 95),
+    ("Top 10%", 90),
 ]
-FAN_BANDS = (5, 25, 50, 75, 95)
+FAN_BANDS = (10, 50, 90)
 SAMPLE_PATHS = 20
 
 

@@ -56,8 +56,8 @@ def test_single_analysis_has_every_horizon_and_a_fan(prices):
     )
     a = r.current
     assert set(a.horizons) == set(TABLE_HORIZONS)
-    assert set(a.horizons[12]) == {"Bottom 5%", "Bottom 10%", "Median", "Mean", "Top 20%", "Top 5%"}
-    assert a.horizons[12]["Bottom 5%"] < a.horizons[12]["Median"] < a.horizons[12]["Top 5%"]
+    assert set(a.horizons[12]) == {"Bottom 10%", "Median", "Mean", "Top 10%"}
+    assert a.horizons[12]["Bottom 10%"] < a.horizons[12]["Median"] < a.horizons[12]["Top 10%"]
     assert a.fan.bands[50].shape == (253,) and a.fan.sample_paths.shape == (20, 253)
     assert a.correlation is not None and a.correlation.shape == (2, 2)
     assert a.daily_volatility > 0 and not r.is_comparison
@@ -151,7 +151,7 @@ def test_at_a_glance_marks_the_better_side():
     from conifer_harness.measures import at_a_glance
 
     def p(label, med, lo, hi, finals):
-        h = {12: {"Median": med, "Bottom 5%": lo, "Top 5%": hi}}
+        h = {12: {"Median": med, "Bottom 10%": lo, "Top 10%": hi}}
         return SimpleNamespace(label=label, horizons=h, fan=SimpleNamespace(finals=np.array(finals)))
 
     r = SimpleNamespace(
@@ -160,6 +160,6 @@ def test_at_a_glance_marks_the_better_side():
     )
     got = {label: (shown, best) for label, shown, best in at_a_glance(r)}
     assert got["Median return"] == (["+10.0%", "+12.0%"], 1)
-    assert got["Bad case (bottom 5%)"][1] == 0
-    assert got["Good case (top 5%)"][1] is None  # a tie gets no tick
+    assert got["Bad case (bottom 10%)"][1] == 0
+    assert got["Good case (top 10%)"][1] is None  # a tie gets no tick
     assert got["Chance of a loss"] == (["25%", "50%"], 0)  # lower is better
