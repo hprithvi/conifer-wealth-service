@@ -71,8 +71,6 @@ FEATURES = [
      "10,000 simulations: bottom 5% to top 5% over 3, 6 and 12 months, with a fan chart of paths."),
     (":material/compare_arrows:", "Model vs current",
      "Build a model portfolio and compare it with a client's, with the better figures highlighted."),
-    (":material/picture_as_pdf:", "On screen, then PDF",
-     "Every report shows on screen first, then downloads as a PDF with a one-line meaning per measure."),
 ]  # fmt: skip
 
 WORKFLOW = [
