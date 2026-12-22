@@ -1,0 +1,24 @@
+# Conifer brand theme, taken from coniferwealth.in (Tailwind neutral dark + emerald).
+# Lives at the repo root: harness/run.sh starts Streamlit from here, and Streamlit Community
+# Cloud reads .streamlit/config.toml from the repository root.
+[theme]
+base = "dark"
+primaryColor = "#059669"            # emerald-600, the site's "Get Started" button
+backgroundColor = "#0A0A0A"         # neutral-950, page background
+secondaryBackgroundColor = "#141A20" # cards, inputs
+textColor = "#FAFAFA"
+linkColor = "#34D399"
+borderColor = "#262626"
+showWidgetBorder = true
+baseRadius = "10px"
+buttonRadius = "8px"
+font = "sans-serif"
+headingFontWeights = [700, 700, 600, 600, 600, 600]
+greenColor = "#10B981"
+blueColor = "#3B82F6"
+chartCategoricalColors = ["#10B981", "#3B82F6", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4", "#84CC16", "#6366F1"]
+dataframeHeaderBackgroundColor = "#141A20"
+
+[theme.sidebar]
+backgroundColor = "#0F1317"
+secondaryBackgroundColor = "#171D24"

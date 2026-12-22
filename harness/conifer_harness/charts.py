@@ -19,21 +19,14 @@ import plotly.graph_objects as go  # noqa: E402
 from conifer_harness.analysis import TABLE_HORIZONS, Report  # noqa: E402
 
 TRADING_DAYS_PER_MONTH = 21
-COLORS = ["#3B6EA5", "#2E8B57"]  # current (or the single portfolio), model
-PIE = [
-    "#8DD3C7",
-    "#FFFFB3",
-    "#BEBADA",
-    "#FB8072",
-    "#80B1D3",
-    "#FDB462",
-    "#B3DE69",
-    "#FCCDE5",
-    "#D9D9D9",
-    "#BC80BD",
-    "#CCEBC5",
-    "#FFED6F",
-]
+# Conifer brand: green for the current (or single) portfolio, blue for the model. Distinct in
+# lightness as well as hue, so they stay apart for colour-blind readers.
+COLORS = ["#10B981", "#3B82F6"]
+PIE = [  # brand greens and blues first, then supporting hues
+    "#10B981", "#3B82F6", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4",
+    "#84CC16", "#6366F1", "#F472B6", "#A3A3A3", "#34D399", "#60A5FA",
+]  # fmt: skip
+VOL_BANDS_UI = [(0, 15, "#10B981", "Low"), (15, 25, "#F59E0B", "Moderate"), (25, 50, "#EF4444", "High")]
 VOL_BANDS = [(0, 15, "#C8E6C9", "Low"), (15, 25, "#FFF59D", "Moderate"), (25, 50, "#FFCDD2", "High")]
 BAR_ROWS = ["Bottom 10%", "Median", "Top 20%", "Mean"]
 
@@ -120,7 +113,7 @@ def vol_gauge_ui(report: Report) -> go.Figure:
                 gauge={
                     "axis": {"range": [0, 50]},
                     "bar": {"color": COLORS[i]},
-                    "steps": [{"range": [lo, hi], "color": c} for lo, hi, c, _ in VOL_BANDS],
+                    "steps": [{"range": [lo, hi], "color": _rgba(c, 0.35)} for lo, hi, c, _ in VOL_BANDS_UI],
                 },
             )
         )
@@ -298,7 +291,7 @@ def histogram_ui(report: Report) -> go.Figure:
         )
     if not report.is_comparison:
         h = report.current.horizons[report.horizon_months]
-        marks = (("Bottom 10%", "#E57373"), ("Median", "#66BB6A"), ("Top 20%", "#64B5F6"))
+        marks = (("Bottom 10%", "#F59E0B"), ("Median", "#FAFAFA"), ("Top 20%", "#60A5FA"))
         for k, (label, color) in enumerate(marks):
             x = h[label] * 100
             fig.add_vline(x=x, line_dash="dash", line_color=color)
@@ -338,7 +331,7 @@ def histogram_png(report: Report) -> bytes:
         )
     if not report.is_comparison:
         h = report.current.horizons[report.horizon_months]
-        for label, color in (("Bottom 10%", "#C62828"), ("Median", "#2E7D32"), ("Top 20%", "#1565C0")):
+        for label, color in (("Bottom 10%", "#B45309"), ("Median", "#047857"), ("Top 20%", "#1D4ED8")):
             ax.axvline(h[label] * 100, color=color, ls="--", lw=1.2, label=f"{label}: {h[label]:+.1%}")
     ax.set_xlabel("Return (%)", fontsize=8)
     ax.set_ylabel("Simulations", fontsize=8)
@@ -357,7 +350,7 @@ def _bar_series(report: Report) -> list[tuple[str, list[float], str]]:
             (f"{a.label} ({m} m)", [a.horizons[m][r] * 100 for r in BAR_ROWS], COLORS[i])
             for i, a in enumerate(report.portfolios)
         ]
-    shades = ["#A6CEE3", "#4C8CC4", "#1F3F73"]
+    shades = ["#6EE7B7", "#10B981", "#047857"]  # 3, 6, 12 months: light to dark green
     a = report.current
     months = [m for m in TABLE_HORIZONS if m in a.horizons]
     return [

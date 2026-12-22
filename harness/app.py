@@ -7,6 +7,7 @@ download the report as a PDF.
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 from pathlib import Path
@@ -29,7 +30,7 @@ except ModuleNotFoundError:
 
 from datetime import date  # noqa: E402
 
-from conifer_harness import charts, landing, services  # noqa: E402
+from conifer_harness import charts, landing, services, theme  # noqa: E402
 from conifer_harness.landing_charts import together_illustration  # noqa: E402
 
 CAS_IMAGE_DIR = Path(__file__).parent / "static" / "cas"
@@ -50,10 +51,14 @@ from conifer_harness.store import StoreError, prefixed_label  # noqa: E402
 from conifer_harness.supa import AuthError  # noqa: E402
 
 RESEND_COOLDOWN = 60
-BETTER_STYLE = "background-color: #C6EFCE; color: #0B3D1E; font-weight: 600"  # model does better
+BETTER_STYLE = (
+    "background-color: rgba(16,185,129,0.22); color: #6EE7B7; font-weight: 600"  # model does better
+)
+TICK = "\u2713 "  # paired with the highlight, so "better" doesn't rely on colour alone
 SS = st.session_state
 
-st.set_page_config(page_title="Conifer test harness", page_icon="🌲", layout="wide")
+st.set_page_config(page_title="Conifer Wealth", page_icon="🌲", layout="wide")
+st.markdown(theme.CSS, unsafe_allow_html=True)
 
 
 # -- session --------------------------------------------------------------------------------------
@@ -170,12 +175,16 @@ def price_dates(day: str) -> tuple[str, str] | None:
         return None
 
 
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
 def _cards(items, columns: int) -> None:
     """Icon cards: items are (icon, title, line)."""
     for start in range(0, len(items), columns):
         cols = st.columns(columns)
         for col, (icon, title, line) in zip(cols, items[start : start + columns], strict=False):
-            with col.container(border=True):
+            with col.container(border=True, key=f"cardg_{_slug(title)}"):
                 st.markdown(f"##### {icon} {title}")
                 st.caption(line)
 
@@ -184,27 +193,35 @@ def _steps(items) -> None:
     """Numbered step cards in a row: items are (icon, label)."""
     cols = st.columns(len(items))
     for n, (col, (icon, label)) in enumerate(zip(cols, items, strict=True), 1):
-        with col.container(border=True):
+        with col.container(border=True, key=f"card_step_{n}"):
             st.markdown(f"**{n}** &nbsp;{icon}&nbsp; **{label}**")
 
 
 def landing_page() -> None:
-    st.title("Conifer Wealth")
-    st.markdown(f"### {landing.HEADLINE}")
-    with st.container(border=True):
+    st.markdown(theme.BRAND, unsafe_allow_html=True)
+    st.markdown(
+        f"<h1 class='cw-hero'>Mutual funds, ETFs and stocks "
+        f"{theme.accent('analysed together')}, in one place.</h1>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        f"<p style='color:{theme.MUTED};font-size:1.1rem'>{landing.TAGLINE}</p>", unsafe_allow_html=True
+    )
+    with st.container(border=True, key="cardg_hero"):
         parts = " &nbsp;**+**&nbsp; ".join(f"{icon} **{label}**" for icon, label in landing.HERO_TILES)
         st.markdown(f"#### {parts} &nbsp;**→**&nbsp; :material/join: **One portfolio**")
-    st.caption(landing.TAGLINE)
+    st.markdown(theme.chips(landing.CHIPS), unsafe_allow_html=True)
 
-    cols = st.columns(2)
-    for col, (icon, title, text, page, button) in zip(cols, landing.PLUGS, strict=True):
-        with col.container(border=True):
-            st.subheader(f"{icon} {title}")
-            st.write(text)
-            if st.button(button, key=f"plug_{page}", type="primary"):
-                SS["after_login"] = page
-                SS["flash"] = f"Log in to continue to {title.lower()}."
-    with st.container(border=True):
+    with st.container():
+        cols = st.columns(2)
+        for col, (icon, title, text, page, button) in zip(cols, landing.PLUGS, strict=True):
+            with col.container(border=True, key=f"cardg_plug_{page}"):
+                st.subheader(f"{icon} {title}")
+                st.write(text)
+                if st.button(button, key=f"plug_{page}", type="primary"):
+                    SS["after_login"] = page
+                    SS["flash"] = f"Log in to continue to {title.lower()}."
+    with st.container(border=True, key="card_login"):
         login_box()
 
     today = date.today().isoformat()
@@ -243,10 +260,10 @@ def landing_page() -> None:
             "Only which funds and stocks, and their % weights."
         )
         kept, never = st.columns(2)
-        with kept.container(border=True):
+        with kept.container(border=True, key="card_kept"):
             st.markdown("#### :material/check_circle: Stored")
             st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_KEPT_SHORT))
-        with never.container(border=True):
+        with never.container(border=True, key="card_never"):
             st.markdown("#### :material/block: Never stored")
             st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_NEVER_SHORT))
         with st.expander("The details"):
@@ -279,7 +296,7 @@ def landing_page() -> None:
                     st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
                 st.markdown(f"[Open the official page]({url})")
     with contact:
-        with st.container(border=True):
+        with st.container(border=True, key="card_contact"):
             st.markdown("#### :material/mail: Questions, feedback or a demo for your team?")
             st.link_button(
                 f"Email {landing.CONTACT_EMAIL}", f"mailto:{landing.CONTACT_EMAIL}", type="primary"
@@ -693,6 +710,8 @@ def _show_table(df: pd.DataFrame, winners: list[int] | None = None, model_col: s
                 return [""] * len(col)
             return [BETTER_STYLE if w == 1 else "" for w in winners]
 
+        df = df.copy()
+        df[model_col] = [TICK + v if w == 1 else v for v, w in zip(df[model_col], winners, strict=True)]
         st.dataframe(df.style.apply(paint), hide_index=True, use_container_width=True)
     else:
         st.dataframe(df, hide_index=True, use_container_width=True)
@@ -785,8 +804,13 @@ def show_report(data: dict, key: str = "report") -> None:
                 row[f"{r.portfolios[0].label} {m} m"], row[f"{r.portfolios[1].label} {m} m"] = rr.values
                 winners.append((label, m, rr.winner))
             rows.append(row)
-        df = pd.DataFrame(rows)
         win_at = {(lbl, m): w for lbl, m, w in winners}
+        for row in rows:
+            for m in TABLE_HORIZONS:
+                col = f"{r.portfolios[1].label} {m} m"
+                if win_at[(row["Outcome"], m)] == 1:
+                    row[col] = TICK + row[col]
+        df = pd.DataFrame(rows)
 
         def paint(col):
             if not col.name.startswith(r.portfolios[1].label + " "):
@@ -847,7 +871,8 @@ else:
         "Compare": compare_page,
     }
     with st.sidebar:
-        st.write(f"Logged in as **{SS['session'].email}**")
+        st.markdown(theme.BRAND, unsafe_allow_html=True)
+        st.caption(f"Logged in as {SS['session'].email}")
         choice = st.radio("Page", list(PAGES), key="page")
         if st.button("Log out"):
             log_out("You're logged out.")

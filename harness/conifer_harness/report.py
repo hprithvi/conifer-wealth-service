@@ -26,8 +26,10 @@ from conifer_harness.prices import Listing
 
 TITLE = "Conifer Wealth \u2013 Portfolio Analysis Report"
 DISCLAIMER = "This is analysis, not investment advice."
+BRAND_GREEN = (5, 150, 105)  # emerald-600, headings
+HEAD_TEXT = (6, 78, 59)  # emerald-900, table header text
 BETTER_FILL = (198, 239, 206)
-HEAD_FILL = (225, 232, 240)
+HEAD_FILL = (209, 250, 229)  # emerald-100
 REPLACEMENTS = {
     "\u2013": "-",
     "\u2014": "-",
@@ -106,8 +108,10 @@ def _table(
 ) -> None:
     pdf.set_font("Helvetica", "B", 8.5)
     pdf.set_fill_color(*HEAD_FILL)
+    pdf.set_text_color(*HEAD_TEXT)
     for h, w in zip(header, widths, strict=True):
         pdf.cell(w, 7, _fit(pdf, h, w), border=1, fill=True, align="L" if w == widths[0] else "C")
+    pdf.set_text_color(0)
     pdf.ln()
     for r, row in enumerate(rows):
         if pdf.get_y() > pdf.h - 28:
@@ -127,7 +131,9 @@ def _heading(pdf: FPDF, text: str, size: float = 13) -> None:
         pdf.add_page()
     pdf.ln(3)
     pdf.set_font("Helvetica", "B", size)
+    pdf.set_text_color(*BRAND_GREEN)
     pdf.cell(0, 8, latin1(text), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(0)
     pdf.set_font("Helvetica", "", 9)
 
 
@@ -282,7 +288,14 @@ def build_pdf(report: Report, ctx: ReportContext, compress: bool = True) -> byte
     pdf.add_page()
 
     pdf.set_font("Helvetica", "B", 16)
+    pdf.set_text_color(*BRAND_GREEN)
     pdf.cell(0, 10, latin1(TITLE), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.set_text_color(0)
+    pdf.set_draw_color(*BRAND_GREEN)
+    pdf.set_line_width(0.6)
+    pdf.line(pdf.l_margin + 60, pdf.get_y(), pdf.w - pdf.r_margin - 60, pdf.get_y())
+    pdf.set_draw_color(0)
+    pdf.set_line_width(0.2)
     pdf.set_font("Helvetica", "", 9)
     generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     lines = [f"Client: {ctx.client}"]

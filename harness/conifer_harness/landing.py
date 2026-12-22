@@ -32,6 +32,8 @@ PLUGS = [
      "Model portfolio", "Open the playground"),
 ]  # fmt: skip
 
+CHIPS = ["No names or PAN stored", "Funds, ETFs and stocks together", "10,000 simulated futures"]
+
 HERO_TILES = [(":material/savings:", "Mutual funds"), (":material/candlestick_chart:", "ETFs"),
               (":material/show_chart:", "Stocks")]  # fmt: skip
 

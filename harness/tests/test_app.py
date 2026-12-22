@@ -52,7 +52,7 @@ def texts(at) -> str:
 def test_only_the_landing_page_without_a_session(env):
     at = app().run()
     assert not at.exception
-    assert at.title[0].value == "Conifer Wealth"
+    assert "Why it matters" in [t.label for t in at.tabs]  # the landing page
     assert not at.sidebar.radio  # no pages until logged in
     assert [t.label for t in at.tabs] == [
         "Why it matters",
@@ -64,7 +64,7 @@ def test_only_the_landing_page_without_a_session(env):
     ]
     page = texts(at)
     assert "not just the sum of its parts" in page
-    assert "Mutual funds, ETFs and stocks analysed together, in one place." in page
+    assert "analysed together</span>, in one place." in page and "No names or PAN stored" in page
     assert "three mutual funds, a gold ETF and a stock" in page
     assert "covers **mutual funds only**" in page
     assert "dummy portfolio" in page and "1. Components" in page  # the sample report, same code
@@ -100,7 +100,7 @@ def test_login_with_emailed_code(env):
     assert "wrong or has expired" in texts(at)
     at.text_input(key="login_code").set_value(FakeAuth.CODE)
     at.button(key="verify_code").click().run()
-    assert "Logged in as **new.adviser@example.com**" in " ".join(m.value for m in at.sidebar.markdown)
+    assert "Logged in as new.adviser@example.com" in " ".join(m.value for m in at.sidebar.caption)
     assert at.title[0].value == "Clients"
 
 
@@ -128,7 +128,7 @@ def test_idle_session_is_logged_out(env):
     at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-x", "x@example.com")
     at.session_state["last_active"] = time.time() - 4000
     at.run()
-    assert at.title[0].value == "Conifer Wealth"
+    assert "Why it matters" in [t.label for t in at.tabs]  # the landing page
     assert "inactivity" in texts(at)
     assert auth.signed_out == ["x@example.com"]
 
@@ -137,7 +137,7 @@ def test_log_out_button(env):
     _, auth = env
     at = logged_in()
     at.sidebar.button[0].click().run()
-    assert at.title[0].value == "Conifer Wealth"
+    assert "Why it matters" in [t.label for t in at.tabs]  # the landing page
     assert auth.signed_out == ["test-adviser-1@example.com"]
 
 
