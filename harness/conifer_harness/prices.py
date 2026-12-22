@@ -37,9 +37,18 @@ def instrument_kind(asset_type: str | None, category: str | None) -> str:
 
 
 def _listing(
-    isin: str, asset_type: str | None, symbol: str | None, name: str, category: str | None
+    isin: str,
+    asset_type: str | None,
+    symbol: str | None,
+    name: str,
+    category: str | None,
+    scheme_name: str | None = None,
 ) -> Listing:
-    return Listing(isin, instrument_kind(asset_type, category), symbol, name, category)
+    kind = instrument_kind(asset_type, category)
+    # ETF names in assets are exchange codes ("NIPINDETFNIFTYBEES"); AMFI's scheme name reads better.
+    if kind == "etf" and scheme_name:
+        name = scheme_name
+    return Listing(isin, kind, symbol, name, category)
 
 
 @dataclass(frozen=True)
@@ -109,7 +118,7 @@ class PostgresPrices:
         squashed = "".join(text.split()).upper()
         # word_sql holds only "%s" placeholders; every value is passed as a parameter.
         query = (
-            "select a.isin, a.asset_type, a.symbol, a.name, mf.sub_category from assets a "  # noqa: S608
+            "select a.isin, a.asset_type, a.symbol, a.name, mf.sub_category, mf.scheme_name from assets a "  # noqa: S608
             "left join mutual_funds mf on mf.isin = a.isin "
             f"where a.is_active is not false and (({word_sql}) or a.isin = %s) "
             "order by (upper(a.symbol) = %s) desc, (a.name ilike %s) desc, length(a.name), a.name limit %s"
@@ -122,7 +131,7 @@ class PostgresPrices:
         if not isins:
             return {}
         rows = self._rows(
-            "select a.isin, a.asset_type, a.symbol, a.name, mf.sub_category from assets a "
+            "select a.isin, a.asset_type, a.symbol, a.name, mf.sub_category, mf.scheme_name from assets a "
             "left join mutual_funds mf on mf.isin = a.isin where a.isin = any(%s)",
             (isins,),
         )

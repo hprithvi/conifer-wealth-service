@@ -222,3 +222,65 @@ def test_a_bad_password_names_the_file():
 
     with pytest.raises(ValueError, match=r"^nsdl.pdf: Wrong password"):
         cas_flow.read_statements([("cams.pdf", PDF, "ok"), ("nsdl.pdf", PDF, "wrong")], reader=reader)
+
+
+NEW_ETFS = {
+    "file_type": "NSDL",
+    "cas_type": "SUMMARY",
+    "statement_period": {"from": "01-Nov-2026", "to": "30-Nov-2026"},
+    "investor_info": PII,
+    "accounts": [
+        {
+            "name": "Test Person",
+            "dp_id": "IN300000",
+            "client_id": "12345678",
+            "equities": [
+                {
+                    "isin": "INF204KB14I2",
+                    "name": "NIPPON INDIA ETF NIFTY BEES",
+                    "num_shares": 50,
+                    "value": 14000.0,
+                },
+                {"isin": "INE040A01034", "name": "HDFC BANK LIMITED", "num_shares": 10, "value": 17500.0},
+            ],
+            "mutual_funds": [
+                {"isin": "INF179KC1981", "name": "HDFC GOLD ETF", "balance": 100, "value": 6500.0}
+            ],
+        }
+    ],
+}
+
+
+def _prices_listing(monkeypatch, fail=False):
+    from conifer_harness import services
+    from conifer_harness.prices import FramePrices, Listing
+
+    listings = [
+        Listing("INF204KB14I2", "etf", "NIFTYBEES", "NIPINDETFNIFTYBEES", "Other Scheme - Other  ETFs"),
+        Listing("INF179KC1981", "etf", "HDFCGOLD", "HDFCGoldETF", "Other Scheme - Gold ETF"),
+    ]
+    source = FramePrices(__import__("pandas").DataFrame(), listings)
+    if fail:
+
+        def broken(isins):
+            raise ConnectionError("database away")
+
+        source.names = broken
+    monkeypatch.setattr(services, "prices", lambda: source)
+
+
+def test_newer_etfs_missing_from_the_isin_list_match_through_the_prices_database(monkeypatch):
+    _prices_listing(monkeypatch)
+    r = read(NEW_ETFS)
+    by_isin = {h["isin"]: h for h in r["holdings"]}
+    assert not r["unmatched"]
+    assert by_isin["INF204KB14I2"]["kind"] == "etf" and by_isin["INF204KB14I2"]["value"] == 14000.0
+    assert by_isin["INF179KC1981"]["kind"] == "etf" and by_isin["INF179KC1981"]["group"] == "Gold ETF"
+    assert by_isin["INE040A01034"]["kind"] == "stock"
+
+
+def test_without_the_prices_database_unknown_etfs_still_need_a_match(monkeypatch):
+    _prices_listing(monkeypatch, fail=True)
+    r = read(NEW_ETFS)
+    assert sorted(u["raw"] for u in r["unmatched"]) == ["HDFC GOLD ETF", "NIPPON INDIA ETF NIFTY BEES"]
+    assert [h["isin"] for h in r["holdings"]] == ["INE040A01034"]

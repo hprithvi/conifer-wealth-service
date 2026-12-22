@@ -547,6 +547,9 @@ def cas_page() -> None:
 
 
 # -- model portfolio ------------------------------------------------------------------------------
+KIND_LABELS = {"etf": "ETF", "mutual_fund": "Mutual fund", "stock": "Stock"}
+
+
 def model_page() -> None:
     st.title("Build a model portfolio")
     client, ok = pick_client("model_client", allow_none=True)
@@ -563,7 +566,7 @@ def model_page() -> None:
         for h in hits[:15]:
             cols = st.columns([6, 2, 1])
             cols[0].write(f"{h.name}  \n`{h.isin}`")
-            cols[1].caption(h.kind.replace("_", " "))
+            cols[1].caption(KIND_LABELS.get(h.kind, h.kind))
             if cols[2].button("Add", key=f"add_{h.isin}", disabled=h.isin in picks):
                 picks[h.isin] = {"isin": h.isin, "name": h.name, "weight": 0.0}
                 st.rerun()

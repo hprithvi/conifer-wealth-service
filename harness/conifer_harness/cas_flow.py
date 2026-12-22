@@ -33,11 +33,19 @@ class CasSummary:
         return self.matched_value + self.unmatched_value + self.skipped_value
 
 
+def _master():
+    """casparser's instrument list, falling back to the prices database for ISINs it lacks."""
+    from conifer_harness import services
+    from conifer_harness.matching import WithPricesFallback
+
+    return WithPricesFallback(get_master(), lambda isins: services.prices().names(isins))
+
+
 def read_statement(data: bytes, password: str, reader=None) -> dict:
     """Parse in memory. Raises ValueError with a message safe to show."""
     try:
         kwargs = {"reader": reader} if reader else {}
-        return parse_cas(data, password, get_master(), **kwargs).to_dict()
+        return parse_cas(data, password, _master(), **kwargs).to_dict()
     except CasParseError as exc:
         raise ValueError(ERROR_TEXT[exc.kind]) from None
     finally:
