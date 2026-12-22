@@ -182,3 +182,32 @@ def rows_for(report: Report, measures: list[Measure]) -> list[Row]:
         win = m.winner(vals[0], vals[1]) if report.is_comparison and shown[0] != shown[1] else 0
         out.append(Row(m.label, shown, win))
     return out
+
+
+GLANCE = [  # (label, how to read it, larger is better)
+    ("Median return", "Median", True),
+    ("Bad case (bottom 5%)", "Bottom 5%", True),
+    ("Good case (top 5%)", "Top 5%", True),
+    ("Chance of a loss", None, False),
+]
+
+
+def at_a_glance(report) -> list[tuple[str, list[str], int | None]]:
+    """The 'At a glance' figures over the main horizon: (label, one value per portfolio, index of the
+    better portfolio or None when there is only one or they tie)."""
+    import numpy as np
+
+    m = report.horizon_months
+    out = []
+    for label, key, larger in GLANCE:
+        if key is None:
+            raw = [float(np.mean(a.fan.finals < 0)) for a in report.portfolios]
+            shown = [pct(x, places=0) for x in raw]
+        else:
+            raw = [a.horizons[m][key] for a in report.portfolios]
+            shown = [pct(x, True) for x in raw]
+        best = None
+        if len(raw) == 2 and shown[0] != shown[1]:
+            best = int(raw[1] > raw[0]) if larger else int(raw[1] < raw[0])
+        out.append((label, shown, best))
+    return out

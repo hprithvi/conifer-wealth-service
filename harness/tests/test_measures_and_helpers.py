@@ -141,3 +141,25 @@ def test_data_notes_name_the_holding_not_the_isin():
         "HDFC Bank Limited: prices before 2025-08-26 scaled"
     )
     assert readable_note("Only one holding: x", names) == "Only one holding: x"
+
+
+def test_at_a_glance_marks_the_better_side():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from conifer_harness.measures import at_a_glance
+
+    def p(label, med, lo, hi, finals):
+        h = {12: {"Median": med, "Bottom 5%": lo, "Top 5%": hi}}
+        return SimpleNamespace(label=label, horizons=h, fan=SimpleNamespace(finals=np.array(finals)))
+
+    r = SimpleNamespace(
+        horizon_months=12,
+        portfolios=[p("A", 0.10, -0.05, 0.30, [-1, 1, 1, 1]), p("B", 0.12, -0.08, 0.30, [-1, -1, 1, 1])],
+    )
+    got = {label: (shown, best) for label, shown, best in at_a_glance(r)}
+    assert got["Median return"] == (["+10.0%", "+12.0%"], 1)
+    assert got["Bad case (bottom 5%)"][1] == 0
+    assert got["Good case (top 5%)"][1] is None  # a tie gets no tick
+    assert got["Chance of a loss"] == (["25%", "50%"], 0)  # lower is better

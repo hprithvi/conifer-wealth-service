@@ -21,7 +21,16 @@ from fpdf import FPDF
 from conifer_harness import charts
 from conifer_harness.analysis import PERCENTILE_ROWS, TABLE_HORIZONS, Report
 from conifer_harness.classify import asset_type, split_by_type
-from conifer_harness.measures import OTHER, VOLATILITY, Row, glossary, pct, return_measures, rows_for
+from conifer_harness.measures import (
+    OTHER,
+    VOLATILITY,
+    Row,
+    at_a_glance,
+    glossary,
+    pct,
+    return_measures,
+    rows_for,
+)
 from conifer_harness.prices import Listing
 
 TITLE = "Conifer Wealth \u2013 Portfolio Analysis Report"
@@ -261,6 +270,17 @@ def _future(pdf: FPDF, report: Report) -> None:
         a = report.current
         rows = [[label] + [pct(a.horizons[m][label], True) for m in months] for label, _ in PERCENTILE_ROWS]
         _table(pdf, ["Outcome"] + [f"{m} months" for m in months], rows, [60] + [40] * len(months))
+    pdf.ln(2)
+    _para(pdf, f"At a glance ({report.horizon_months} months):", 8.5)
+    glance = at_a_glance(report)
+    labels = [a.label for a in report.portfolios]
+    _table(
+        pdf,
+        ["", *labels],
+        [[label, *shown] for label, shown, _ in glance],
+        [60] + [40] * len(labels),
+        [[False, *[best == i for i in range(len(labels))]] for _, _, best in glance],
+    )
     pdf.ln(2)
     if report.is_comparison:
         _para(

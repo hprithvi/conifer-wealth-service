@@ -45,7 +45,15 @@ from conifer_harness.analysis import (  # noqa: E402
 )
 from conifer_harness.cas_flow import read_statements, summarise, values_by_isin  # noqa: E402
 from conifer_harness.classify import asset_type, split_by_type  # noqa: E402
-from conifer_harness.measures import OTHER, VOLATILITY, glossary, pct, return_measures, rows_for  # noqa: E402
+from conifer_harness.measures import (  # noqa: E402
+    OTHER,
+    VOLATILITY,
+    at_a_glance,
+    glossary,
+    pct,
+    return_measures,
+    rows_for,
+)
 from conifer_harness.report import DISCLAIMER, TITLE, ReportContext, build_pdf, data_notes  # noqa: E402
 from conifer_harness.store import StoreError, prefixed_label  # noqa: E402
 from conifer_harness.supa import AuthError  # noqa: E402
@@ -845,6 +853,18 @@ def show_report(data: dict, key: str = "report") -> None:
             hide_index=True,
             use_container_width=True,
         )
+    st.markdown(f"##### At a glance ({r.horizon_months} months)")
+    for col, (n, (label, shown, best)) in zip(st.columns(4), enumerate(at_a_glance(r)), strict=True):
+        with col.container(border=True, key=f"card_glance_{key}_{n}"):
+            st.caption(label)
+            st.markdown(
+                "  \n".join(
+                    (f"{a.label}: " if r.is_comparison else "")
+                    + f"**{v}**"
+                    + (" \u2713" if best == i else "")
+                    for i, (a, v) in enumerate(zip(r.portfolios, shown, strict=True))
+                )
+            )
     if r.is_comparison:
         st.markdown(f"##### Possible returns over {r.horizon_months} months, side by side")
         st.caption("Both charts in each row use the same scale, so they can be compared directly.")
