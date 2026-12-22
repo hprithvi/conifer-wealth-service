@@ -6,29 +6,69 @@ tests/test_landing.py.
 
 from __future__ import annotations
 
-SAMPLE_SEED = 20261222  # the sample report always shows the same simulated futures
-SAMPLE_LABEL = "Sample portfolio (dummy - not a real client)"
-SAMPLE_CLIENT = "Sample client (dummy)"
-SAMPLE_PORTFOLIO = {
-    "INF879O01027": 0.30,  # Parag Parikh Flexi Cap Fund - Direct Growth
-    "INF109K016L0": 0.25,  # ICICI Prudential Large Cap Fund - Direct Growth
-    "INF200K01T51": 0.15,  # SBI Small Cap Fund - Direct Growth
-    "INF179KC1981": 0.15,  # HDFC Gold ETF
-    "INE040A01034": 0.15,  # HDFC Bank Limited
+SAMPLE_SEED = 20261222  # fixes both the random portfolios and their simulated futures
+SAMPLE_CLIENT = "Sample client (random)"
+SAMPLE_LABELS = ("Random A", "Random model B")
+SAMPLE_NOTE = "Both portfolios are randomly generated for illustration. They are not recommendations."
+
+# Instruments with full price history from 2023 to today, by kind. The sample portfolios are drawn
+# at random from these.
+SAMPLE_POOL = {
+    "fund": [
+        "INF879O01027",  # Parag Parikh Flexi Cap - Direct Growth
+        "INF109K016L0",  # ICICI Prudential Large Cap - Direct Growth
+        "INF200K01T51",  # SBI Small Cap - Direct Growth
+        "INF277K019Y3",  # Tata Multi Asset Allocation - Direct Growth
+        "INF740KA1MG9",  # DSP Nifty Next 50 Index - Direct Growth
+        "INF247L01AH0",  # Motilal Oswal S&P 500 Index - Regular Growth
+        "INF846K01EW2",  # Axis ELSS Tax Saver - Direct Growth
+        "INF194K01Y29",  # Bandhan ELSS Tax Saver - Direct Growth
+    ],
+    "etf": ["INF179KC1981", "INF204KB14I2"],  # HDFC Gold ETF, Nippon India Nifty BeES
+    "stock": [
+        "INE040A01034",
+        "INE002A01018",
+        "INE009A01021",
+        "INE467B01029",
+    ],  # HDFC Bank, Reliance, Infosys, TCS
 }
 
-HEADLINE = "Mutual funds, ETFs and stocks analysed together, in one place."
+
+def random_portfolio(rng, funds: int = 3, etfs: int = 1, stocks: int = 1) -> dict[str, float]:
+    """Holdings drawn at random from SAMPLE_POOL, with random weights in whole percent (each at
+    least 5%) adding up to 100%."""
+    isins = [
+        *rng.choice(SAMPLE_POOL["fund"], funds, replace=False),
+        *rng.choice(SAMPLE_POOL["etf"], etfs, replace=False),
+        *rng.choice(SAMPLE_POOL["stock"], stocks, replace=False),
+    ]
+    n = len(isins)
+    raw = rng.dirichlet([1.5] * n) * (100 - 5 * n)
+    pct = [5 + int(x) for x in raw]
+    for k in sorted(range(n), key=lambda k: raw[k] - int(raw[k]), reverse=True)[: 100 - sum(pct)]:
+        pct[k] += 1
+    return {str(i): p / 100 for i, p in zip(isins, pct, strict=True)}
+
+
+def sample_portfolios(seed: int = SAMPLE_SEED) -> tuple[dict[str, float], dict[str, float]]:
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    return random_portfolio(rng), random_portfolio(rng)
+
+
+HEADLINE = "See your whole portfolio in one report: funds, ETFs and stocks together."
 TAGLINE = (
     "See how a whole portfolio really behaves: how its holdings move together, and what could happen next."
 )
 
 # (icon, title, one line, page to open after login, button)
 PLUGS = [
-    (":material/fact_check:", "Check your current portfolio",
+    (":material/fact_check:", "Get your portfolio's reality check",
      "Upload a CAS: see how diversified it really is and what the next 3-12 months could bring.",
-     "Read a CAS", "Check a portfolio"),
-    (":material/science:", "Playground",
-     "Build model portfolios and compare them with a client's, side by side.",
+     "Read a CAS", "Check my portfolio"),
+    (":material/science:", "Build a model portfolio",
+     "No CAS needed: pick funds, ETFs and stocks, see the report, compare with a client's if you like.",
      "Model portfolio", "Open the playground"),
 ]  # fmt: skip
 
@@ -73,13 +113,21 @@ FEATURES = [
      "Build a model portfolio and compare it with a client's, with the better figures highlighted."),
 ]  # fmt: skip
 
-WORKFLOW = [
-    (":material/upload_file:", "Upload CAS"),
-    (":material/checklist:", "Confirm holdings"),
-    (":material/insights:", "See the report"),
-    (":material/compare_arrows:", "Compare with a model"),
-    (":material/download:", "Download PDF"),
-]
+# Two independent ways in: "How it works" shows them side by side.
+PATHS = [
+    (":material/fact_check:", "Check a portfolio", [
+        (":material/upload_file:", "Upload CAS"),
+        (":material/checklist:", "Confirm holdings"),
+        (":material/insights:", "See the report"),
+        (":material/download:", "Download PDF"),
+    ]),
+    (":material/science:", "Build a model portfolio", [
+        (":material/search:", "Pick funds, ETFs or stocks"),
+        (":material/tune:", "Set weights and horizon"),
+        (":material/insights:", "See the report"),
+        (":material/compare_arrows:", "Compare with a saved portfolio (optional)"),
+    ]),
+]  # fmt: skip
 
 CAS_FLOW = [
     (":material/savings:", "CAMS+KFintech CAS", "Mutual fund folios"),

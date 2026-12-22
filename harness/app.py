@@ -142,16 +142,18 @@ def login_box() -> None:
 
 @st.cache_resource(ttl=24 * 3600, show_spinner=False)
 def _sample_report(day: str) -> dict:
-    """The landing page's sample report: a dummy portfolio, real prices, a fixed seed."""
-    report = analyse_portfolio(
-        landing.SAMPLE_PORTFOLIO,
+    """The landing page's sample: two randomly generated portfolios compared, real prices, a fixed seed."""
+    current, model = landing.sample_portfolios()
+    report = compare_portfolios(
+        current,
+        model,
         services.prices(),
-        label="Portfolio",
         seed=landing.SAMPLE_SEED,
         risk_free=services.risk_free().rate,
+        labels=landing.SAMPLE_LABELS,
     )
     return _finish(
-        report, [landing.SAMPLE_LABEL], landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
+        report, list(landing.SAMPLE_LABELS), landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
     )
 
 
@@ -192,19 +194,11 @@ def _cards(items, columns: int) -> None:
                 st.caption(line)
 
 
-def _steps(items) -> None:
-    """Numbered step cards in a row: items are (icon, label)."""
-    cols = st.columns(len(items))
-    for n, (col, (icon, label)) in enumerate(zip(cols, items, strict=True), 1):
-        with col.container(border=True, key=f"card_step_{n}"):
-            st.markdown(f"**{n}** &nbsp;{icon}&nbsp; **{label}**")
-
-
 def landing_page() -> None:
     st.markdown(theme.BRAND, unsafe_allow_html=True)
     st.markdown(
-        f"<h1 class='cw-hero'>Mutual funds, ETFs and stocks "
-        f"{theme.accent('analysed together')}, in one place.</h1>",
+        f"<h1 class='cw-hero'>See your whole portfolio in one report: funds, ETFs and stocks "
+        f"{theme.accent('together')}.</h1>",
         unsafe_allow_html=True,
     )
     st.markdown(
@@ -214,16 +208,19 @@ def landing_page() -> None:
         parts = " &nbsp;**+**&nbsp; ".join(f"{icon} **{label}**" for icon, label in landing.HERO_TILES)
         st.markdown(f"#### {parts} &nbsp;**→**&nbsp; :material/join: **One portfolio**")
     st.markdown(theme.chips(landing.CHIPS), unsafe_allow_html=True)
+    if st.button("Check my portfolio", key="plug_hero", type="primary"):
+        SS["after_login"] = "Read a CAS"
+        SS["flash"] = "Log in to check your portfolio."
 
     with st.container():
         cols = st.columns(2)
-        for col, (icon, title, text, page, button) in zip(cols, landing.PLUGS, strict=True):
-            with col.container(border=True, key=f"cardg_plug_{page}"):
+        for n, (col, (icon, title, text, page, button)) in enumerate(zip(cols, landing.PLUGS, strict=True)):
+            with col.container(border=True, key=f"{'cardg' if n == 0 else 'cardb'}_plug_{_slug(page)}"):
                 st.subheader(f"{icon} {title}")
                 st.write(text)
                 if st.button(button, key=f"plug_{page}", type="primary"):
                     SS["after_login"] = page
-                    SS["flash"] = f"Log in to continue to {title.lower()}."
+                    SS["flash"] = f"Log in to continue: {title.lower()}."
     with st.container(border=True, key="card_login"):
         login_box()
 
@@ -243,14 +240,23 @@ def landing_page() -> None:
         st.markdown("##### Conifer scores every portfolio on")
         _cards(landing.SCORES, 3)
     with what:
-        st.markdown("##### How it works")
-        _steps(landing.WORKFLOW)
+        st.markdown("##### How it works: start with either one")
+        left, mid, right = st.columns([10, 1, 10], vertical_alignment="center")
+        for col, (n, (icon, title, steps)) in zip((left, right), enumerate(landing.PATHS), strict=True):
+            with col.container(border=True, key=f"{'cardg' if n == 0 else 'cardb'}_path_{n}"):
+                st.markdown(f"##### {icon} {title}")
+                st.caption("Starts from a client's CAS" if n == 0 else "No CAS needed")
+                for k, (step_icon, label) in enumerate(steps, 1):
+                    st.markdown(f"**{k}** &nbsp;{step_icon}&nbsp; {label}")
+        mid.markdown("<div class='cw-or'>or</div>", unsafe_allow_html=True)
         st.markdown("##### What you get")
         _cards(landing.FEATURES, 3)
     with sample:
-        st.info(
-            "A **dummy portfolio**, not a real client: three mutual funds, a gold ETF and a stock, "
-            "analysed together on real prices with the same code as your own reports."
+        st.warning(f":material/casino: **{landing.SAMPLE_NOTE}**")
+        st.caption(
+            "Each has three mutual funds, an ETF and a stock, picked at random with random weights, "
+            "then analysed on real prices with exactly the same code as your own reports: a full "
+            "report for each, compared side by side."
         )
         data = sample_report(today)
         if data is None:
@@ -265,10 +271,12 @@ def landing_page() -> None:
         kept, never = st.columns(2)
         with kept.container(border=True, key="card_kept"):
             st.markdown("#### :material/check_circle: Stored")
-            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_KEPT_SHORT))
+            for x in landing.PRIVACY_KEPT_SHORT:
+                st.markdown(f":material/check: &nbsp;{x}")
         with never.container(border=True, key="card_never"):
             st.markdown("#### :material/block: Never stored")
-            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_NEVER_SHORT))
+            for x in landing.PRIVACY_NEVER_SHORT:
+                st.markdown(f":material/close: &nbsp;{x}")
         with st.expander("The details"):
             st.markdown(landing.PRIVACY_SUMMARY)
             st.markdown("**What Conifer stores**")

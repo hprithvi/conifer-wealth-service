@@ -78,9 +78,15 @@ def test_cas_reading_logs_nothing():
         assert not re.search(r"\bimport logging|\blogger\b|\bprint\(|\bopen\(|write_", src), f
 
 
-def test_sample_portfolio_adds_up_and_is_labelled_dummy():
-    assert abs(sum(landing.SAMPLE_PORTFOLIO.values()) - 1) < 1e-9
-    assert "dummy" in landing.SAMPLE_LABEL.lower() and "dummy" in landing.SAMPLE_CLIENT.lower()
+def test_sample_portfolios_are_random_draws_that_add_up():
+    a, b = landing.sample_portfolios()
+    assert a != b and landing.sample_portfolios() == (a, b)  # random, but the same on every visit
+    for p in (a, b):
+        assert abs(sum(p.values()) - 1) < 1e-9 and min(p.values()) >= 0.05
+        kinds = [k for isin in p for k, pool in landing.SAMPLE_POOL.items() if isin in pool]
+        assert sorted(kinds) == ["etf", "fund", "fund", "fund", "stock"]
+    assert landing.sample_portfolios(1) != (a, b)
+    assert "randomly generated" in landing.SAMPLE_NOTE and "not recommendations" in landing.SAMPLE_NOTE
 
 
 def test_cas_screenshots_exist_and_are_small():
@@ -89,9 +95,3 @@ def test_cas_screenshots_exist_and_are_small():
         assert section in landing.CAS_STEPS
         for name, _, _ in images:
             assert (folder / name).stat().st_size < 400_000
-
-
-def test_sample_mixes_funds_an_etf_and_a_stock():
-    isins = list(landing.SAMPLE_PORTFOLIO)
-    assert sum(i.startswith("INF") for i in isins) == 4  # three funds and the gold ETF
-    assert sum(i.startswith("INE") for i in isins) == 1  # HDFC Bank

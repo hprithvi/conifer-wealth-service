@@ -22,7 +22,7 @@ def together_illustration() -> go.Figure:
         height=260,
         margin={"l": 10, "r": 10, "t": 30, "b": 10},
         legend={"orientation": "h", "y": -0.05},
-        title={"text": "Illustration (made-up numbers)", "font": {"size": 12}},
+        title={"text": "Illustration only", "font": {"size": 12}},
         xaxis={"visible": False},
         yaxis={"visible": False},
         paper_bgcolor="rgba(0,0,0,0)",

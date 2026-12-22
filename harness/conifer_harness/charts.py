@@ -21,9 +21,9 @@ from conifer_harness.analysis import TABLE_HORIZONS, Report  # noqa: E402
 TRADING_DAYS_PER_MONTH = 21
 # Conifer brand: green for the current (or single) portfolio, blue for the model. Distinct in
 # lightness as well as hue, so they stay apart for colour-blind readers.
-COLORS = ["#10B981", "#3B82F6"]
+COLORS = ["#10B981", "#2563EB"]
 PIE = [  # brand greens and blues first, then supporting hues
-    "#10B981", "#3B82F6", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4",
+    "#10B981", "#2563EB", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4",
     "#84CC16", "#6366F1", "#F472B6", "#A3A3A3", "#34D399", "#60A5FA",
 ]  # fmt: skip
 VOL_BANDS_UI = [(0, 15, "#10B981", "Low"), (15, 25, "#F59E0B", "Moderate"), (25, 50, "#EF4444", "High")]

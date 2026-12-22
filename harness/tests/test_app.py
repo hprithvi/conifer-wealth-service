@@ -64,10 +64,13 @@ def test_only_the_landing_page_without_a_session(env):
     ]
     page = texts(at)
     assert "not just the sum of its parts" in page
-    assert "analysed together</span>, in one place." in page and "No names or PAN stored" in page
-    assert "three mutual funds, a gold ETF and a stock" in page
+    assert (
+        "funds, ETFs and stocks" in page and "together</span>." in page and "No names or PAN stored" in page
+    )
+    assert "start with either one" in page and "No CAS needed" in page
+    assert "randomly generated for illustration" in page and "not recommendations" in page
     assert "covers **mutual funds only**" in page
-    assert "dummy portfolio" in page and "1. Components" in page  # the sample report, same code
+    assert "1. Components" in page and "5. Comparison" in page  # the sample is a full comparison
     assert len(at.get("download_button")) == 2  # sample PDF, top and bottom
     assert "mailto:contact@coniferwealth.in" in page
     assert [b.proto.url for b in at.get("link_button")] == ["mailto:contact@coniferwealth.in"]
@@ -80,7 +83,7 @@ def test_only_the_landing_page_without_a_session(env):
 def test_plug_leads_to_its_page_after_login(env):
     at = app().run()
     at.button(key="plug_Model portfolio").click().run()
-    assert "Log in to continue to playground." in texts(at)
+    assert "Log in to continue: build a model portfolio." in texts(at)
     at.text_input(key="login_email").set_value("a@example.com").run()
     at.button(key="send_code").click().run()
     at.text_input(key="login_code").set_value("123456")

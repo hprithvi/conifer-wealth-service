@@ -10,12 +10,14 @@ import html
 
 GREEN = "#10B981"  # emerald-500: accents, dots, the current / single portfolio
 GREEN_DARK = "#059669"  # emerald-600: primary buttons
-BLUE = "#3B82F6"  # blue-500: the model portfolio in comparisons
-BLUE_LIGHT = "#60A5FA"  # blue-400: tabs, section labels, card icons
+BLUE = "#1D4ED8"  # blue-700: card edges and the active-tab underline
+BLUE_CHART = "#2563EB"  # blue-600: the model portfolio in charts (brighter, so lines show on dark)
+RED = "#F87171"  # red-400: "never stored" (7.0:1 contrast on the card background)
 BG = "#0A0A0A"
 CARD = "#12171D"
 BORDER = "#262626"
 MUTED = "#A3A3A3"
+TEXT = "#FAFAFA"
 
 CSS = f"""
 <style>
@@ -34,7 +36,16 @@ h1, h2, h3 {{ letter-spacing: -0.02em; }}
   border-color: {BORDER} !important;
   border-radius: 10px !important;
 }}
-[class*="st-key-cardg_"] {{ border-top: 3px solid {GREEN} !important; }}
+[class*="st-key-cardg_"] {{ border-top: 2px solid {GREEN} !important; }}
+[class*="st-key-cardb_"] {{ border-top: 2px solid {BLUE} !important; }}
+/* text: titles white, body in cards muted grey, icons grey */
+[class*="st-key-card"] p, [class*="st-key-card"] li {{ color: {MUTED}; }}
+[class*="st-key-card"] strong, [class*="st-key-card"] h1, [class*="st-key-card"] h2,
+[class*="st-key-card"] h3, [class*="st-key-card"] h4, [class*="st-key-card"] h5 {{ color: {TEXT}; }}
+span[role="img"][aria-label$=" icon"], [data-testid="stExpander"] summary [data-testid="stIconMaterial"] {{
+  color: {MUTED};
+}}
+a, [data-testid="stMarkdownContainer"] a {{ color: {TEXT} !important; text-decoration: underline; }}
 /* primary buttons: green with dark text, like the site's "Get Started" */
 button[kind="primary"], button[data-testid="stBaseButton-primary"] {{
   background-color: {GREEN_DARK} !important; border-color: {GREEN_DARK} !important;
@@ -49,45 +60,33 @@ button[data-testid="stBaseButton-primary"] p, button[kind="primary"] p {{ color:
 button[data-testid="stBaseButton-secondary"] {{
   background: transparent !important; border: 1px solid {BORDER} !important;
 }}
-button[data-testid="stBaseButton-secondary"]:hover {{ border-color: {GREEN} !important; }}
+button[data-testid="stBaseButton-secondary"]:hover {{ border-color: {MUTED} !important; }}
 /* tabs: larger, spaced out, blue for the open one */
 [role="tablist"] {{
   gap: 24px !important; border-bottom: 1px solid {BORDER}; overflow-x: auto; scrollbar-width: none;
 }}
 [data-testid="stTab"] {{ padding: 12px 2px 14px !important; flex: none; }}
 [data-testid="stTab"] p {{ font-size: 1.1rem !important; font-weight: 500; color: #D4D4D4 !important; }}
-[data-testid="stTab"]:hover p {{ color: {BLUE_LIGHT} !important; }}
-[data-testid="stTab"][aria-selected="true"] p {{ color: {BLUE_LIGHT} !important; font-weight: 600; }}
+[data-testid="stTab"] p {{ color: {MUTED} !important; }}
+[data-testid="stTab"]:hover p, [data-testid="stTab"][aria-selected="true"] p {{ color: {TEXT} !important; }}
+[data-testid="stTab"][aria-selected="true"] p {{ font-weight: 600; }}
 [data-testid="stTab"] .react-aria-SelectionIndicator {{
-  background-color: {BLUE_LIGHT} !important; height: 3px !important;
+  background-color: {BLUE} !important; height: 2px !important;
 }}
 @media (max-width: 640px) {{
   [role="tablist"] {{ gap: 20px !important; }}
   [data-testid="stTab"] p {{ font-size: 1.02rem !important; }}
 }}
-/* section labels inside tabs ("How it works", "What you get") in blue */
-[data-testid="stMarkdownContainer"] h5 {{ color: {BLUE_LIGHT}; }}
 /* expander headers: readable, a little larger */
 [data-testid="stExpander"] summary p {{ font-size: 1.05rem; font-weight: 600; }}
-[data-testid="stExpander"] summary span[data-testid="stIconMaterial"] {{ color: {BLUE_LIGHT}; }}
 /* metric tiles */
 [data-testid="stMetric"] {{
   background: {CARD}; border: 1px solid {BORDER}; border-radius: 10px; padding: 12px 16px;
 }}
-[data-testid="stMetricValue"] {{ color: {GREEN}; }}
-/* icons: blue in feature and step cards, green in the hero and plug cards */
-h1 span[role="img"][aria-label$=" icon"], h2 span[role="img"][aria-label$=" icon"],
-h3 span[role="img"][aria-label$=" icon"], h4 span[role="img"][aria-label$=" icon"],
-h5 span[role="img"][aria-label$=" icon"], [class*="st-key-card"] span[role="img"][aria-label$=" icon"] {{
-  color: {BLUE_LIGHT};
-}}
-.st-key-cardg_hero span[role="img"], [class*="st-key-cardg_plug_"] span[role="img"] {{
-  color: {GREEN} !important;
-}}
-[class*="st-key-cardb_"] {{ border-top: 3px solid {BLUE} !important; }}
-[class*="st-key-card_step_"] {{ border-top: 3px solid {BLUE} !important; }}
 /* hide the heading anchor links on cards */
-[class*="st-key-card"] [data-testid="stHeaderActionElements"] {{ display: none; }}
+[class*="st-key-card"] [data-testid="stHeaderActionElements"], h5 [data-testid="stHeaderActionElements"] {{
+  display: none;
+}}
 /* chips with a green dot */
 .cw-chips {{ display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 4px 0 8px; }}
 .cw-chip {{ display: inline-flex; align-items: center; gap: 8px; color: #E5E5E5; font-size: 0.95rem; }}
@@ -99,6 +98,12 @@ h5 span[role="img"][aria-label$=" icon"], [class*="st-key-card"] span[role="img"
   .cw-hero {{ font-size: 1.9rem !important; }}
   .st-key-cardg_hero h4 {{ font-size: 1.05rem; }}
 }}
+.cw-or {{ text-align: center; color: {MUTED}; font-weight: 600; font-size: 1.1rem; padding: 8px 0; }}
+/* privacy cards: colour only on the edge and the tick / cross marks */
+.st-key-card_never {{ border-top: 2px solid {RED} !important; }}
+.st-key-card_never p > span[role="img"], .st-key-card_never h4 span[role="img"] {{ color: {RED} !important; }}
+.st-key-card_kept {{ border-top: 2px solid {GREEN} !important; }}
+.st-key-card_kept p > span[role="img"], .st-key-card_kept h4 span[role="img"] {{ color: {GREEN} !important; }}
 .cw-accent {{ color: {GREEN}; }}
 .cw-brand {{ font-weight: 700; font-size: 1.35rem; letter-spacing: -0.02em; }}
 .cw-brand::before {{

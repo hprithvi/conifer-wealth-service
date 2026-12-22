@@ -7,7 +7,7 @@ primaryColor = "#059669"            # emerald-600, the site's "Get Started" butt
 backgroundColor = "#0A0A0A"         # neutral-950, page background
 secondaryBackgroundColor = "#141A20" # cards, inputs
 textColor = "#FAFAFA"
-linkColor = "#60A5FA"
+linkColor = "#FAFAFA"
 borderColor = "#262626"
 showWidgetBorder = true
 baseRadius = "10px"
@@ -15,8 +15,8 @@ buttonRadius = "8px"
 font = "sans-serif"
 headingFontWeights = [700, 700, 600, 600, 600, 600]
 greenColor = "#10B981"
-blueColor = "#3B82F6"
-chartCategoricalColors = ["#10B981", "#3B82F6", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4", "#84CC16", "#6366F1"]
+blueColor = "#2563EB"
+chartCategoricalColors = ["#10B981", "#2563EB", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4", "#84CC16", "#6366F1"]
 dataframeHeaderBackgroundColor = "#141A20"
 
 [theme.sidebar]
