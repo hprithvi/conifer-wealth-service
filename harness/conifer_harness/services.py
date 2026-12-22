@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date
 from functools import lru_cache
 
@@ -29,6 +30,16 @@ def prices() -> PriceSource:
 
 def idle_timeout_seconds() -> int:
     return get_settings().session_idle_timeout_seconds
+
+
+def idle_warning_seconds() -> int:
+    """Seconds of warning before an idle logout; always shorter than the timeout itself."""
+    return min(get_settings().idle_warning_seconds, idle_timeout_seconds() - 30)
+
+
+def now() -> float:
+    """The clock the idle checks use (tests replace it)."""
+    return time.time()
 
 
 @lru_cache(maxsize=4)

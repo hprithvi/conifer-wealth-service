@@ -24,6 +24,7 @@ def env(monkeypatch, prices, master):
     monkeypatch.setattr(services, "store", lambda s: PortfolioStore(FakeRest(db, s.user_id)))
     monkeypatch.setattr(services, "prices", lambda: prices)
     monkeypatch.setattr(services, "idle_timeout_seconds", lambda: 3600)
+    monkeypatch.setattr(services, "idle_warning_seconds", lambda: 300)
     monkeypatch.setattr(services, "risk_free", lambda: RiskFreeRate(0.06, "2026-12-21", "configured"))
     monkeypatch.setattr(cas_flow, "get_master", lambda: master)
     return db, auth
@@ -339,3 +340,108 @@ def test_another_adviser_sees_none_of_it(env):
     assert "No clients yet." in texts(at)
     at = logged_in("test-adviser-2@example.com", page="Compare")
     assert "Add a client on the Clients page first." in texts(at)
+
+
+# -- idle logout ----------------------------------------------------------------------------------
+class Clock:
+    def __init__(self, t: float = 1_000_000.0):
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+
+@pytest.fixture
+def clock(env, monkeypatch):
+    c = Clock()
+    monkeypatch.setattr(services, "now", c)
+    monkeypatch.setattr(services, "idle_timeout_seconds", lambda: 1800)
+    monkeypatch.setattr(services, "idle_warning_seconds", lambda: 300)
+    return c
+
+
+def logged_in_at(clock, page="Clients") -> AppTest:
+    at = app()
+    at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-a", "a@example.com")
+    at.session_state["last_active"] = clock.t
+    at.session_state["page"] = page
+    return at.run()
+
+
+def test_idle_phases():
+    from conifer_harness.idle import phase
+
+    t0 = 0.0
+    assert phase(t0, t0 + 24 * 60, 1800, 300) == ("active", 360)
+    assert phase(t0, t0 + 25 * 60, 1800, 300) == ("warn", 300)
+    assert phase(t0, t0 + 29 * 60 + 59, 1800, 300) == ("warn", 1)
+    assert phase(t0, t0 + 30 * 60, 1800, 300) == ("out", 0)
+
+
+def idle_widget(clock_now: float) -> AppTest:
+    """The warning as the timed fragment draws it, with the clock set by the test."""
+
+    def script():
+        import streamlit as st
+
+        from conifer_harness import idle
+
+        st.session_state["phase"] = idle.show(st.session_state, st.session_state["now"], 1800, 300)
+
+    at = AppTest.from_function(script, default_timeout=30)
+    at.session_state["last_active"] = 0.0
+    at.session_state["now"] = clock_now
+    return at
+
+
+def test_no_warning_before_25_minutes():
+    at = idle_widget(24 * 60).run()
+    assert at.session_state["phase"] == "active"
+    assert not at.warning and not at.button
+
+
+def test_warning_at_25_minutes_with_countdown_and_stay_button():
+    at = idle_widget(25 * 60).run()
+    assert at.session_state["phase"] == "warn"
+    assert "logged out in 5:00 due to inactivity" in at.warning[0].value
+    assert "Unsaved CAS results will be cleared" in at.warning[0].value
+    at.session_state["now"] = 27 * 60 + 30
+    at.run()
+    assert "logged out in 2:30" in at.warning[0].value
+
+
+def test_timed_checks_do_not_extend_the_login():
+    at = idle_widget(10 * 60).run()
+    for minute in (15, 20, 25, 29):
+        at.session_state["now"] = minute * 60
+        at.run()
+    assert at.session_state["last_active"] == 0.0
+    at.session_state["now"] = 30 * 60
+    assert at.run().session_state["phase"] == "out"
+
+
+def test_stay_logged_in_resets_the_timer():
+    at = idle_widget(26 * 60).run()
+    at.button(key="idle_stay").click().run()
+    assert at.session_state["last_active"] == 26 * 60
+    assert at.session_state["phase"] == "active" and not at.warning
+
+
+def test_logged_out_at_30_minutes(env, clock):
+    _, auth = env
+    at = logged_in_at(clock)
+    assert not at.exception and not at.warning
+    clock.t += 30 * 60
+    at.run()
+    assert "Why it matters" in [t.label for t in at.tabs]  # the landing page
+    assert "inactivity" in texts(at)
+    assert auth.signed_out == ["a@example.com"]
+
+
+def test_a_real_interaction_before_30_minutes_keeps_the_login(clock):
+    at = logged_in_at(clock)
+    clock.t += 29 * 60
+    at.run()  # a full run is a click or edit
+    clock.t += 29 * 60
+    at.run()
+    assert at.sidebar.radio and "Why it matters" not in [t.label for t in at.tabs]

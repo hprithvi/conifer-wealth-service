@@ -24,7 +24,9 @@ class HarnessSettings(BaseSettings):
     # The old portfolio_analyzer database. Opened read-only, for prices only.
     prices_database_url: SecretStr
 
-    session_idle_timeout_seconds: int = Field(3600, ge=300)
+    # Logged out after this long without a click; warned this many seconds before.
+    session_idle_timeout_seconds: int = Field(1800, ge=300)
+    idle_warning_seconds: int = Field(300, ge=30)
     # Fallback when rbi.org.in can't be read: the RBI policy repo rate and the date it was checked.
     repo_rate_fallback: float = Field(0.06, ge=0, le=0.25)
     repo_rate_fallback_as_of: str = "2026-12-21"

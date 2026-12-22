@@ -31,7 +31,7 @@ except ModuleNotFoundError:
 
 from datetime import date  # noqa: E402
 
-from conifer_harness import charts, landing, services, tables, theme  # noqa: E402
+from conifer_harness import charts, idle, landing, services, tables, theme  # noqa: E402
 from conifer_harness.landing_charts import together_illustration  # noqa: E402
 
 CAS_IMAGE_DIR = Path(__file__).parent / "static" / "cas"
@@ -77,16 +77,30 @@ def log_out(message: str | None = None) -> None:
         SS["flash"] = message
 
 
+IDLE_MESSAGE = "You were logged out after a period of inactivity."
+
+
+@st.fragment(run_every=idle.CHECK_EVERY)
+def idle_watch() -> None:
+    """Warn before an idle logout, and log out on time even if nobody clicks anything."""
+    if not SS.get("session"):
+        return
+    where = idle.show(SS, services.now(), services.idle_timeout_seconds(), services.idle_warning_seconds())
+    if where == "out":
+        log_out(IDLE_MESSAGE)
+        st.rerun(scope="app")
+
+
 def keep_session_alive() -> bool:
     """True if a user is logged in after enforcing the idle timeout and refreshing the token."""
     session = SS.get("session")
     if not session:
         return False
-    now = time.time()
-    if now - SS.get("last_active", now) > services.idle_timeout_seconds():
-        log_out("You were logged out after a period of inactivity.")
+    now = services.now()
+    if idle.phase(SS.get("last_active", now), now, services.idle_timeout_seconds(), 0)[0] == "out":
+        log_out(IDLE_MESSAGE)
         return False
-    SS["last_active"] = now
+    SS["last_active"] = now  # a full run of the page is a real interaction
     if session.expiring():
         try:
             SS["session"] = services.auth().refresh(session)
@@ -139,7 +153,7 @@ def login_box() -> None:
                 return
             for k in ("code_sent_at", "code_email", "login_code", "login_note"):
                 SS.pop(k, None)
-            SS["session"], SS["last_active"] = session, time.time()
+            SS["session"], SS["last_active"] = session, services.now()
             if SS.get("after_login"):
                 SS["page"] = SS.pop("after_login")
             st.rerun()
@@ -940,4 +954,5 @@ else:
         if st.button("Log out"):
             log_out("You're logged out.")
             st.rerun()
+    idle_watch()
     PAGES[choice]()
