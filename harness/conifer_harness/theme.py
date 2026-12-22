@@ -104,6 +104,29 @@ button[data-testid="stBaseButton-secondary"]:hover {{ border-color: {MUTED} !imp
 .st-key-card_never p > span[role="img"], .st-key-card_never h4 span[role="img"] {{ color: {RED} !important; }}
 .st-key-card_kept {{ border-top: 2px solid {GREEN} !important; }}
 .st-key-card_kept p > span[role="img"], .st-key-card_kept h4 span[role="img"] {{ color: {GREEN} !important; }}
+/* report tables: metric names link to their meaning; A and B columns have their own tint */
+.cw-table-wrap {{ overflow-x: auto; margin: 0 0 1rem; }}
+.cw-table {{ width: 100%; border-collapse: collapse; font-size: 0.92rem; }}
+.cw-table th, .cw-table td {{
+  padding: 7px 12px; border-bottom: 1px solid {BORDER}; text-align: left; white-space: nowrap;
+}}
+.cw-table th {{ color: {MUTED}; font-weight: 600; }}
+.cw-table td {{ color: {TEXT}; }}
+.cw-col-a {{ background: rgba(16,185,129,0.06); }}
+.cw-col-b {{ background: rgba(37,99,235,0.09); }}
+th.cw-col-a {{ box-shadow: inset 0 2px 0 {GREEN}; }}
+th.cw-col-b {{ box-shadow: inset 0 2px 0 {BLUE_CHART}; }}
+td.cw-better {{ font-weight: 700; background: rgba(37,99,235,0.24); }}
+.cw-mark {{ display: inline-block; width: 9px; height: 9px; margin-right: 7px; vertical-align: 1px; }}
+.cw-mark-a {{ background: {GREEN}; border-radius: 9999px; }}
+.cw-mark-b {{ background: {BLUE_CHART}; border-radius: 2px; }}
+a.cw-metric {{
+  color: {TEXT} !important; text-decoration: underline dotted {MUTED} !important; text-underline-offset: 3px;
+}}
+a.cw-metric:hover {{ text-decoration-color: {TEXT} !important; }}
+.cw-gloss li {{ scroll-margin-top: 80px; margin-bottom: 4px; }}
+.cw-gloss li:target {{ background: rgba(37,99,235,0.18); border-radius: 6px; }}
+.cw-glance-row {{ line-height: 1.9; }}
 .cw-accent {{ color: {GREEN}; }}
 .cw-brand {{ font-weight: 700; font-size: 1.35rem; letter-spacing: -0.02em; }}
 .cw-brand::before {{

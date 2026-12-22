@@ -241,7 +241,13 @@ def fan_ui(report: Report, i: int = 0) -> go.Figure:
             )
         )  # fmt: skip
     fig.add_trace(
-        go.Scatter(x=x, y=f.bands[50] * 100, mode="lines", line={"width": 3, "color": c}, name="Median")
+        go.Scatter(
+            x=x,
+            y=f.bands[50] * 100,
+            mode="lines",
+            name="Median",
+            line={"width": 3, "color": c, "dash": "dash" if i == 1 else "solid"},
+        )
     )
     fig.add_hline(y=0, line_color="#888", line_width=1)
     fig.update_layout(
@@ -256,24 +262,39 @@ def fan_ui(report: Report, i: int = 0) -> go.Figure:
     return fig
 
 
-def _counts_max(report: Report, bins: np.ndarray) -> int:
-    return max(int(np.histogram(a.fan.finals * 100, bins=bins)[0].max()) for a in report.portfolios)
+def density(finals: np.ndarray, grid: np.ndarray) -> np.ndarray:
+    """Gaussian kernel density of returns (both in percent) on a grid, Silverman's bandwidth. Used
+    instead of a histogram so the spread reads as one smooth shape."""
+    x = np.asarray(finals, dtype=float)
+    h = 1.06 * x.std() * len(x) ** -0.2 or 1.0
+    z = (grid[:, None] - x[None, :]) / h
+    return np.exp(-0.5 * z * z).sum(axis=1) / (len(x) * h * np.sqrt(2 * np.pi))
+
+
+def _density_grid(report: Report) -> tuple[np.ndarray, list[np.ndarray]]:
+    bins = _bins(report)
+    grid = np.linspace(bins[0], bins[-1], 240)
+    return grid, [density(a.fan.finals * 100, grid) for a in report.portfolios]
+
+
+# Portfolio B is drawn with a hatched fill and dashed median, so A and B differ without colour too.
+PATTERN_B_UI = {"shape": "/", "size": 7, "solidity": 0.25}
 
 
 def histogram_ui(report: Report, i: int = 0) -> go.Figure:
-    """Spread of final returns for one portfolio, with bottom 10% / median / top 20% marked. Shared
-    bins and axes across a comparison's panels."""
-    a = report.portfolios[i]
-    bins = _bins(report)
+    """Smooth spread of final returns for one portfolio, with bottom 10% / median / top 20% marked.
+    Shared axes across a comparison's panels."""
+    a, c = report.portfolios[i], COLORS[i]
+    grid, dens = _density_grid(report)
+    fill = {"fillcolor": _rgba(c, 0.35)}
+    if i == 1:
+        fill["fillpattern"] = {**PATTERN_B_UI, "fgcolor": c}
     fig = go.Figure(
-        go.Histogram(
-            x=a.fan.finals * 100,
-            xbins={"start": bins[0], "end": bins[-1], "size": bins[1] - bins[0]},
-            marker_color=COLORS[i],
-            opacity=0.8,
-            showlegend=False,
+        go.Scatter(
+            x=grid, y=dens[i], mode="lines", line={"color": c, "width": 2.5}, fill="tozeroy",
+            showlegend=False, hoverinfo="skip", **fill,
         )
-    )
+    )  # fmt: skip
     h = a.horizons[report.horizon_months]
     for k, (label, color) in enumerate(MARKS_UI):
         x = h[label] * 100
@@ -285,9 +306,10 @@ def histogram_ui(report: Report, i: int = 0) -> go.Figure:
     fig.update_layout(
         title=_panel_title(report, i, f"spread of {report.horizon_months}-month returns"),
         xaxis_title="Return (%)",
-        yaxis_title="Simulations",
-        xaxis_range=[bins[0], bins[-1]],
-        yaxis_range=[0, _counts_max(report, bins) * 1.35],  # room for the labels above the bars
+        yaxis_title="Likelihood",
+        xaxis_range=[grid[0], grid[-1]],
+        yaxis_range=[0, max(float(d.max()) for d in dens) * 1.35],  # room for the labels
+        yaxis_showticklabels=False,
         height=360,
         margin={"t": 50},
     )
@@ -304,7 +326,7 @@ def fan_png(report: Report) -> bytes:
             ax.plot(x, path * 100, color=c, lw=0.5, alpha=0.15)
         ax.fill_between(x, f.bands[5] * 100, f.bands[95] * 100, color=c, alpha=0.15, lw=0, label="5-95%")
         ax.fill_between(x, f.bands[25] * 100, f.bands[75] * 100, color=c, alpha=0.3, lw=0, label="25-75%")
-        ax.plot(x, f.bands[50] * 100, color=c, lw=2.2, label="Median")
+        ax.plot(x, f.bands[50] * 100, color=c, lw=2.2, ls="--" if i == 1 else "-", label="Median")
         ax.axhline(0, color="#888", lw=0.8)
         ax.set_xlabel("Months from today", fontsize=8)
         ax.tick_params(labelsize=7)
@@ -320,20 +342,24 @@ def fan_png(report: Report) -> bytes:
 def histogram_png(report: Report) -> bytes:
     n = len(report.portfolios)
     fig, axes = plt.subplots(1, n, figsize=(7.0, 2.9), sharex=True, sharey=True, squeeze=False)
-    bins = _bins(report)
+    grid, dens = _density_grid(report)
     for i, (a, ax) in enumerate(zip(report.portfolios, axes[0], strict=True)):
-        ax.hist(a.fan.finals * 100, bins=bins, color=COLORS[i], alpha=0.75)
+        c = COLORS[i]
+        ax.fill_between(grid, dens[i], color=c, alpha=0.3, lw=0, hatch="///" if i == 1 else None)
+        ax.plot(grid, dens[i], color=c, lw=1.8)
         h = a.horizons[report.horizon_months]
         for label, color in MARKS_PNG:
             ax.axvline(h[label] * 100, color=color, ls="--", lw=1.1, label=f"{label}: {h[label]:+.1%}")
         ax.set_xlabel("Return (%)", fontsize=8)
         ax.tick_params(labelsize=7)
+        ax.set_yticks([])
         ax.legend(fontsize=6.5, loc="upper left", framealpha=0.95, edgecolor="none")
         ax.set_title(_panel_title(report, i, f"spread of {report.horizon_months}-month returns"), fontsize=9)
-        for s in ("top", "right"):
+        for s in ("top", "right", "left"):
             ax.spines[s].set_visible(False)
-    axes[0][0].set_ylabel("Simulations", fontsize=8)
-    axes[0][0].set_ylim(0, _counts_max(report, bins) * 1.4)  # room for the legend above the bars
+    axes[0][0].set_ylabel("Likelihood", fontsize=8)
+    axes[0][0].set_ylim(0, max(float(d.max()) for d in dens) * 1.45)  # room for the legend
+    axes[0][0].set_xlim(grid[0], grid[-1])
     return _png(fig)
 
 
@@ -359,8 +385,22 @@ def _bars_title(report: Report) -> str:
     return "Possible returns by horizon"
 
 
+def _bar_pattern(report: Report, k: int) -> dict | None:
+    if not (report.is_comparison and k == 1):
+        return None
+    return {**PATTERN_B_UI, "fillmode": "overlay", "fgcolor": "rgba(10,10,10,0.55)", "solidity": 0.3}
+
+
 def bars_ui(report: Report) -> go.Figure:
-    fig = go.Figure([go.Bar(name=n, x=BAR_ROWS, y=v, marker_color=c) for n, v, c in _bar_series(report)])
+    fig = go.Figure(
+        [
+            go.Bar(
+                name=n, x=BAR_ROWS, y=v, marker_color=c,
+                marker_pattern=_bar_pattern(report, k),
+            )
+            for k, (n, v, c) in enumerate(_bar_series(report))
+        ]
+    )  # fmt: skip
     fig.update_layout(
         barmode="group",
         title=_bars_title(report),
@@ -377,7 +417,16 @@ def bars_png(report: Report) -> bytes:
     width = 0.8 / len(series)
     x = np.arange(len(BAR_ROWS))
     for i, (n, v, c) in enumerate(series):
-        ax.bar(x + (i - (len(series) - 1) / 2) * width, v, width, color=c, label=n)
+        hatch = "///" if report.is_comparison and i == 1 else None
+        ax.bar(
+            x + (i - (len(series) - 1) / 2) * width,
+            v,
+            width,
+            color=c,
+            label=n,
+            hatch=hatch,
+            edgecolor="white",
+        )
     ax.axhline(0, color="#555", lw=0.8)
     ax.set_xticks(x, BAR_ROWS, fontsize=8)
     ax.set_ylabel("Return (%)", fontsize=8)

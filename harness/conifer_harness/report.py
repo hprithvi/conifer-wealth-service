@@ -27,6 +27,7 @@ from conifer_harness.measures import (
     Row,
     at_a_glance,
     glossary,
+    glossary_term,
     pct,
     return_measures,
     rows_for,
@@ -37,8 +38,12 @@ TITLE = "Conifer Wealth \u2013 Portfolio Analysis Report"
 DISCLAIMER = "This is analysis, not investment advice."
 BRAND_GREEN = (5, 150, 105)  # emerald-600, headings
 HEAD_TEXT = (6, 78, 59)  # emerald-900, table header text
-BETTER_FILL = (198, 239, 206)
-HEAD_FILL = (209, 250, 229)  # emerald-100
+BETTER_FILL = (191, 219, 254)  # blue-200: where the model (Portfolio B) does better, with bold text
+HEAD_FILL = (209, 250, 229)  # emerald-100: headers, and Portfolio A's columns
+HEAD_FILL_B = (219, 234, 254)  # blue-100: Portfolio B's column headers
+BETTER_FILL_A = (167, 243, 208)  # emerald-200: where Portfolio A does better (At a glance only)
+COL_FILL_A = (240, 253, 247)  # faint green behind Portfolio A's figures
+COL_FILL_B = (239, 246, 255)  # faint blue behind Portfolio B's figures
 REPLACEMENTS = {
     "\u2013": "-",
     "\u2014": "-",
@@ -132,11 +137,17 @@ def _table(
     rows: list[list[str]],
     widths: list[float],
     fills: list[list[bool]] | None = None,
+    portfolio: list[int | None] | None = None,
+    link_metrics: bool = False,
 ) -> None:
+    """portfolio[c] is 0 for a Portfolio A column, 1 for B: their headers and cells get their own
+    tint. With link_metrics, first-column metric names link to their glossary entry."""
+    portfolio = portfolio or [None] * len(header)
+    links: dict[str, int] = getattr(pdf, "glossary_links", {})
     pdf.set_font("Helvetica", "B", 8.5)
-    pdf.set_fill_color(*HEAD_FILL)
     pdf.set_text_color(*HEAD_TEXT)
-    for h, w in zip(header, widths, strict=True):
+    for h, w, p in zip(header, widths, portfolio, strict=True):
+        pdf.set_fill_color(*(HEAD_FILL_B if p == 1 else HEAD_FILL))
         pdf.cell(w, 7, _fit(pdf, h, w), border=1, fill=True, align="L" if w == widths[0] else "C")
     pdf.set_text_color(0)
     pdf.ln()
@@ -145,10 +156,26 @@ def _table(
             pdf.add_page()
         for c, (value, w) in enumerate(zip(row, widths, strict=True)):
             hit = bool(fills and fills[r][c])
+            tint = {0: COL_FILL_A, 1: COL_FILL_B}.get(portfolio[c])
             pdf.set_font("Helvetica", "B" if hit else "", 8.5)
             if hit:
-                pdf.set_fill_color(*BETTER_FILL)
-            pdf.cell(w, 6, _fit(pdf, value, w), border=1, fill=hit, align="L" if c == 0 else "C")
+                pdf.set_fill_color(*(BETTER_FILL_A if portfolio[c] == 0 else BETTER_FILL))
+            elif tint:
+                pdf.set_fill_color(*tint)
+            term = glossary_term(value) if link_metrics and c == 0 else None
+            link = links.get(term, "") if term else ""
+            if link:
+                pdf.set_text_color(*HEAD_TEXT)
+            pdf.cell(
+                w,
+                6,
+                _fit(pdf, value, w),
+                border=1,
+                fill=hit or bool(tint),
+                align="L" if c == 0 else "C",
+                link=link,
+            )
+            pdf.set_text_color(0)
         pdf.ln()
     pdf.set_font("Helvetica", "", 9)
 
@@ -185,9 +212,11 @@ def _measure_table(pdf: FPDF, report: Report, rows: list[Row]) -> None:
     if report.is_comparison:
         header = ["Measure"] + [a.label for a in report.portfolios]
         fills = [[False, False, r.winner == 1] for r in rows]
-        _table(pdf, header, [[r.label, *r.values] for r in rows], [90, 45, 45], fills)
+        _table(pdf, header, [[r.label, *r.values] for r in rows], [90, 45, 45], fills, [None, 0, 1], True)
     else:
-        _table(pdf, ["Measure", "Value"], [[r.label, r.values[0]] for r in rows], [110, 70])
+        _table(
+            pdf, ["Measure", "Value"], [[r.label, r.values[0]] for r in rows], [110, 70], link_metrics=True
+        )
 
 
 def _components(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
@@ -265,11 +294,13 @@ def _future(pdf: FPDF, report: Report) -> None:
                 hits += [False, rs[0].winner == 1]
             rows.append(vals)
             fills.append(hits)
-        _table(pdf, header, rows, [36] + [24] * (2 * len(months)), fills)
+        portfolio = [None] + [i for _ in months for i in range(len(report.portfolios))]
+        _table(pdf, header, rows, [36] + [24] * (2 * len(months)), fills, portfolio, True)
     else:
         a = report.current
         rows = [[label] + [pct(a.horizons[m][label], True) for m in months] for label, _ in PERCENTILE_ROWS]
-        _table(pdf, ["Outcome"] + [f"{m} months" for m in months], rows, [60] + [40] * len(months))
+        header = ["Outcome"] + [f"{m} months" for m in months]
+        _table(pdf, header, rows, [60] + [40] * len(months), link_metrics=True)
     pdf.ln(2)
     _para(pdf, f"At a glance ({report.horizon_months} months):", 8.5)
     glance = at_a_glance(report)
@@ -280,6 +311,8 @@ def _future(pdf: FPDF, report: Report) -> None:
         [[label, *shown] for label, shown, _ in glance],
         [60] + [40] * len(labels),
         [[False, *[best == i for i in range(len(labels))]] for _, _, best in glance],
+        [None, *(range(len(labels)) if report.is_comparison else [None])],
+        True,
     )
     pdf.ln(2)
     if report.is_comparison:
@@ -317,6 +350,9 @@ def _glossary(pdf: FPDF, report: Report, ctx: ReportContext, number: int) -> Non
     for term, text in glossary(report, ctx.risk_free_text):
         if pdf.get_y() > pdf.h - 32:  # keep a term with its explanation
             pdf.add_page()
+        link = getattr(pdf, "glossary_links", {}).get(term)
+        if link is not None:
+            pdf.set_link(link, y=pdf.get_y(), page=pdf.page_no())
         pdf.set_font("Helvetica", "B", 8.5)
         pdf.multi_cell(0, 4.4, latin1(term), new_x="LMARGIN", new_y="NEXT")
         _para(pdf, text, 8.5)
@@ -353,6 +389,8 @@ def build_pdf(report: Report, ctx: ReportContext, compress: bool = True) -> byte
     for line in lines:
         pdf.cell(0, 5, latin1(line), new_x="LMARGIN", new_y="NEXT", align="C")
 
+    # Metric names in the tables link to their entry in "What these measures mean".
+    pdf.glossary_links = {term: pdf.add_link() for term, _ in glossary(report, ctx.risk_free_text)}
     _components(pdf, report, ctx)
     _volatility(pdf, report)
     _other(pdf, report, ctx)

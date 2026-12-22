@@ -142,6 +142,10 @@ EXTRA_GLOSSARY = [
         "Larger is better for every row.",
     ),
     (
+        "Chance of a loss",
+        "The share of the 10,000 simulated futures that end below zero over the period. Smaller is better.",
+    ),
+    (
         "Fan chart",
         "The shaded bands hold the middle 50% and the middle 90% of simulated paths; the line is the "
         "median. A narrower fan means a more predictable outcome.",
@@ -211,3 +215,20 @@ def at_a_glance(report) -> list[tuple[str, list[str], int | None]]:
             best = int(raw[1] > raw[0]) if larger else int(raw[1] < raw[0])
         out.append((label, shown, best))
     return out
+
+
+def glossary_term(label: str) -> str | None:
+    """The glossary entry a metric name links to, or None."""
+    if label in {m.label for m in VOLATILITY + OTHER} or label == "Chance of a loss":
+        return label
+    returns = {"Bottom 5%", "Bottom 10%", "Median", "Mean", "Top 20%", "Top 5%"}
+    if label in returns or label in {g[0] for g in GLANCE[:3]}:
+        return EXTRA_GLOSSARY[0][0]
+    return None
+
+
+def anchor(term: str) -> str:
+    """A stable id for a glossary entry: 'Sharpe ratio (past)' -> 'sharpe-ratio-past'."""
+    import re
+
+    return re.sub(r"[^a-z0-9]+", "-", term.lower()).strip("-")

@@ -91,7 +91,7 @@ def test_seed_is_not_printed(comparison):
 
 def test_model_wins_are_highlighted(comparison):
     _, pdf = comparison
-    fill = " ".join(f"{c / 255:.4f}" for c in BETTER_FILL)
+    fill = " ".join(f"{c / 255:.4f}".rstrip("0").rstrip(".") for c in BETTER_FILL)  # as fpdf writes it
     assert text_of(pdf).count(f"{fill} rg") >= 1
 
 
@@ -130,3 +130,9 @@ def test_compressed_pdf_is_valid(prices):
 
 def test_latin1_replaces_symbols():
     assert latin1("₹1 – “ok” · ≥ …") == 'Rs 1 - "ok" - >= ...'
+
+
+def test_metric_names_link_to_the_glossary(comparison):
+    _, pdf = comparison
+    t = text_of(pdf)
+    assert t.count("/Subtype /Link") >= 10  # every measure row, return row and glance row

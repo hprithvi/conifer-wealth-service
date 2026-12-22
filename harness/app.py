@@ -7,6 +7,7 @@ download the report as a PDF.
 
 from __future__ import annotations
 
+import html
 import re
 import sys
 import time
@@ -30,7 +31,7 @@ except ModuleNotFoundError:
 
 from datetime import date  # noqa: E402
 
-from conifer_harness import charts, landing, services, theme  # noqa: E402
+from conifer_harness import charts, landing, services, tables, theme  # noqa: E402
 from conifer_harness.landing_charts import together_illustration  # noqa: E402
 
 CAS_IMAGE_DIR = Path(__file__).parent / "static" / "cas"
@@ -59,10 +60,6 @@ from conifer_harness.store import StoreError, prefixed_label  # noqa: E402
 from conifer_harness.supa import AuthError  # noqa: E402
 
 RESEND_COOLDOWN = 60
-BETTER_STYLE = (
-    "background-color: rgba(16,185,129,0.22); color: #6EE7B7; font-weight: 600"  # model does better
-)
-TICK = "\u2713 "  # paired with the highlight, so "better" doesn't rely on colour alone
 SS = st.session_state
 
 st.set_page_config(page_title="Conifer Wealth", page_icon="🌲", layout="wide")
@@ -714,31 +711,23 @@ def _download(data: dict, where: str) -> None:  # where: a unique key suffix
     )
 
 
-def _measure_frame(report: Report, measures) -> tuple[pd.DataFrame, list[int]]:
+def _measure_table(report: Report, measures, key: str, meanings: dict[str, str]) -> None:
     rows = rows_for(report, measures)
-    cols = [a.label for a in report.portfolios] if report.is_comparison else ["Value"]
-    df = pd.DataFrame([[r.label, *r.values] for r in rows], columns=["Measure", *cols])
-    return df, [r.winner for r in rows]
-
-
-def _show_table(df: pd.DataFrame, winners: list[int] | None = None, model_col: str | None = None) -> None:
-    if winners and model_col:
-
-        def paint(col):
-            if col.name != model_col:
-                return [""] * len(col)
-            return [BETTER_STYLE if w == 1 else "" for w in winners]
-
-        df = df.copy()
-        df[model_col] = [TICK + v if w == 1 else v for v, w in zip(df[model_col], winners, strict=True)]
-        st.dataframe(df.style.apply(paint), hide_index=True, use_container_width=True)
+    if report.is_comparison:
+        header = ["Measure", *[a.label for a in report.portfolios]]
+        portfolio = [None, 0, 1]
+        better = [[False, False, r.winner == 1] for r in rows]
     else:
-        st.dataframe(df, hide_index=True, use_container_width=True)
+        header, portfolio, better = ["Measure", "Value"], [None, None], None
+    body = [[r.label, *r.values] for r in rows]
+    st.markdown(tables.table(header, body, portfolio, better, key, meanings), unsafe_allow_html=True)
 
 
 def show_report(data: dict, key: str = "report") -> None:
     r: Report = data["report"]
     ctx: ReportContext = data["ctx"]
+    terms = glossary(r, ctx.risk_free_text)
+    meanings = dict(terms)
     st.divider()
     st.header(TITLE)
     lines = [f"Client: **{ctx.client}**"]
@@ -751,13 +740,12 @@ def show_report(data: dict, key: str = "report") -> None:
     )
     _download(data, f"{key}_top")
     if r.is_comparison:
-        st.caption("Green figures are where the model portfolio does better.")
-    model_col = r.portfolios[1].label if r.is_comparison else None
+        st.caption("\u2713 and bold mark the figures where the model portfolio does better.")
 
     st.subheader("1. Components")
-    for a, title in zip(r.portfolios, ctx.titles, strict=True):
+    for n_p, (a, title) in enumerate(zip(r.portfolios, ctx.titles, strict=True)):
         if r.is_comparison:
-            st.markdown(f"**{a.label}: {title}**")
+            st.markdown(f"{tables.mark(n_p)}**{a.label}: {html.escape(title)}**", unsafe_allow_html=True)
         left_out = {e.isin: e.reason for e in a.excluded}
         c1, c2 = st.columns([3, 2])
         holdings = pd.DataFrame(
@@ -785,13 +773,11 @@ def show_report(data: dict, key: str = "report") -> None:
         )
 
     st.subheader("2. Volatility")
-    df, win = _measure_frame(r, VOLATILITY)
-    _show_table(df, win, model_col)
+    _measure_table(r, VOLATILITY, key, meanings)
     st.plotly_chart(charts.vol_gauge_ui(r), use_container_width=True, key=f"{key}_gauge")
 
     st.subheader("3. Other risk and return measures")
-    df, win = _measure_frame(r, OTHER)
-    _show_table(df, win, model_col)
+    _measure_table(r, OTHER, key, meanings)
     for a in r.portfolios:
         title = (
             f"{a.label}: how the holdings move together"
@@ -814,56 +800,42 @@ def show_report(data: dict, key: str = "report") -> None:
         f"From {r.portfolios[0].simulation['simulations']:,} simulations built from real price history. "
         "Total returns over each period, not yearly rates."
     )
+    months = list(TABLE_HORIZONS)
     if r.is_comparison:
-        rows, winners = [], []
+        header = ["Outcome"] + [f"{a.label} {m} m" for m in months for a in r.portfolios]
+        portfolio = [None] + [i for _ in months for i in range(len(r.portfolios))]
+        body, better = [], []
         for label, _ in PERCENTILE_ROWS:
-            row = {"Outcome": label}
-            for m in TABLE_HORIZONS:
+            vals, hits = [label], [False]
+            for m in months:
                 rr = rows_for(r, [x for x in return_measures(m) if x.label.startswith(label + " (")])[0]
-                row[f"{r.portfolios[0].label} {m} m"], row[f"{r.portfolios[1].label} {m} m"] = rr.values
-                winners.append((label, m, rr.winner))
-            rows.append(row)
-        win_at = {(lbl, m): w for lbl, m, w in winners}
-        for row in rows:
-            for m in TABLE_HORIZONS:
-                col = f"{r.portfolios[1].label} {m} m"
-                if win_at[(row["Outcome"], m)] == 1:
-                    row[col] = TICK + row[col]
-        df = pd.DataFrame(rows)
-
-        def paint(col):
-            if not col.name.startswith(r.portfolios[1].label + " "):
-                return [""] * len(col)
-            m = int(col.name.split()[-2])
-            return [BETTER_STYLE if win_at[(o, m)] == 1 else "" for o in df["Outcome"]]
-
-        st.dataframe(df.style.apply(paint), hide_index=True, use_container_width=True)
+                vals += rr.values
+                hits += [False, rr.winner == 1]
+            body.append(vals)
+            better.append(hits)
     else:
-        a = r.current
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "Outcome": label,
-                        **{f"{m} months": pct(a.horizons[m][label], True) for m in TABLE_HORIZONS},
-                    }
-                    for label, _ in PERCENTILE_ROWS
-                ]
-            ),
-            hide_index=True,
-            use_container_width=True,
-        )
+        header = ["Outcome"] + [f"{m} months" for m in months]
+        portfolio, better = [None] * len(header), None
+        body = [
+            [label] + [pct(r.current.horizons[m][label], True) for m in months]
+            for label, _ in PERCENTILE_ROWS
+        ]
+    st.markdown(tables.table(header, body, portfolio, better, key, meanings), unsafe_allow_html=True)
     st.markdown(f"##### At a glance ({r.horizon_months} months)")
     for col, (n, (label, shown, best)) in zip(st.columns(4), enumerate(at_a_glance(r)), strict=True):
         with col.container(border=True, key=f"card_glance_{key}_{n}"):
-            st.caption(label)
+            lines = "<br>".join(
+                "<span style='white-space:nowrap'>"
+                + (f"{tables.mark(i)}{html.escape(a.label)}: " if r.is_comparison else "")
+                + f"<strong>{v}</strong>"
+                + ("&nbsp;\u2713" if best == i else "")
+                + "</span>"
+                for i, (a, v) in enumerate(zip(r.portfolios, shown, strict=True))
+            )
             st.markdown(
-                "  \n".join(
-                    (f"{a.label}: " if r.is_comparison else "")
-                    + f"**{v}**"
-                    + (" \u2713" if best == i else "")
-                    for i, (a, v) in enumerate(zip(r.portfolios, shown, strict=True))
-                )
+                f"<div class='cw-glance-row'><small>{tables.metric_link(label, key, meanings)}</small>"
+                f"<br>{lines}</div>",
+                unsafe_allow_html=True,
             )
     if r.is_comparison:
         st.markdown(f"##### Possible returns over {r.horizon_months} months, side by side")
@@ -889,7 +861,7 @@ def show_report(data: dict, key: str = "report") -> None:
         st.markdown("\n".join(f"- {x}" for x in notes))
         n += 1
     st.subheader(f"{n}. What these measures mean")
-    st.markdown("\n".join(f"- **{term}**: {text}" for term, text in glossary(r, ctx.risk_free_text)))
+    st.markdown(tables.glossary_html(terms, key), unsafe_allow_html=True)
     _download(data, f"{key}_bottom")
     st.caption(DISCLAIMER)
 

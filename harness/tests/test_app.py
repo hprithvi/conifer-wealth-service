@@ -259,7 +259,10 @@ def test_compare_shows_the_report_and_downloads_pdf(env):
         "5. Comparison",
     ]
     assert heads[-1].endswith("What these measures mean")
-    assert "Green figures are where the model portfolio does better." in texts(at)
+    page = texts(at)
+    assert "mark the figures where the model portfolio does better." in page
+    assert 'href="#report-g-sharpe-ratio-past"' in page and 'id="report-g-sharpe-ratio-past"' in page
+    assert 'id="report-g-chance-of-a-loss"' in page and "cw-mark-b" in page
     assert "RBI policy repo rate, 6.00%" in texts(at)
     downloads = at.get("download_button")
     assert [d.proto.label for d in downloads] == ["Download PDF report"] * 2
