@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from conifer.engine.returns import MAX_RETURN_GAP_DAYS
+
 from conifer_harness.analysis import PERCENTILE_ROWS, PortfolioAnalysis, Report
 
 HIGHER, LOWER = "higher", "lower"
@@ -158,7 +160,9 @@ EXTRA_GLOSSARY = [
         "Simulation",
         "Each simulated year is stitched together from blocks of 20 real consecutive trading days "
         "from the history used (block bootstrap), so real crashes and the way holdings move together "
-        "are kept. Every report uses your fixed seed, so the same prices give the same numbers.",
+        "are kept. Days whose move spans a price gap of more than "
+        f"{MAX_RETURN_GAP_DAYS} days are left out first. Every report uses your fixed seed, so the "
+        "same prices give the same numbers.",
     ),
 ]
 
@@ -167,7 +171,20 @@ def glossary(report: Report, risk_free_text: str) -> list[tuple[str, str]]:
     rows = [(m.label, f"{m.meaning} {m.better_text()}") for m in VOLATILITY + OTHER]
     rows += EXTRA_GLOSSARY
     rows.append(("Risk-free rate", f"Used in the Sharpe ratios: {risk_free_text}."))
+    if getattr(report, "gap_days_left_out", 0) or any(
+        "gaps longer than" in w for a in report.portfolios for w in a.warnings
+    ):
+        rows.append(PRICE_GAPS)
     return rows
+
+
+PRICE_GAPS = (
+    "Price gaps",
+    f"A holding with no prices for more than {MAX_RETURN_GAP_DAYS} days in a row: a trading "
+    "suspension, or days missing from the price data. The move across the gap would count weeks of "
+    "change as one day and exaggerate both good and bad outcomes, so that day is left out of the "
+    "history for every holding (keeping how they move together intact). The holding is still included.",
+)
 
 
 @dataclass(frozen=True)

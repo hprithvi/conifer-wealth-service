@@ -17,6 +17,7 @@ from conifer.engine import compare as cmp
 from conifer.engine import metrics
 from conifer.engine.diversification import score_portfolio
 from conifer.engine.quality import check_series
+from conifer.engine.returns import gap_safe_returns
 from conifer.engine.simulation import new_seed, portfolio_daily_returns, simulate_detail
 
 from conifer_harness.prices import HISTORY_YEARS, PriceSource
@@ -105,6 +106,7 @@ class Report:
     sentence: str | None = None
     worse_on: list[str] = field(default_factory=list)
     better_on: list[str] = field(default_factory=list)
+    gap_days_left_out: int = 0  # history rows dropped because a move spanned a price gap
 
     @property
     def is_comparison(self) -> bool:
@@ -285,8 +287,9 @@ def analyse(
         usable.append((label, weights, w, ex, warn))
 
     cols = sorted(set().union(*(set(u[2]) for u in usable)))
-    aligned = closes[cols].ffill(limit=MAX_FILL_DAYS).dropna()
-    returns = aligned.pct_change().dropna()
+    # moves across a price gap of more than MAX_RETURN_GAP_DAYS are left out, for every measure
+    safe = gap_safe_returns(closes[cols], fill_days=MAX_FILL_DAYS)
+    returns = safe.returns
     if len(returns) < 252:
         raise AnalysisError(
             f"Only {len(returns)} days where every holding has a price; need 252. "
@@ -306,6 +309,7 @@ def analyse(
         history_start=str(returns.index.min().date()),
         history_end=str(returns.index.max().date()),
         risk_free=risk_free,
+        gap_days_left_out=safe.dropped_rows,
     )
 
 

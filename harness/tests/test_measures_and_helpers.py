@@ -143,6 +143,34 @@ def test_data_notes_name_the_holding_not_the_isin():
     assert readable_note("Only one holding: x", names) == "Only one holding: x"
 
 
+def test_price_gap_notes_name_the_dates_and_the_glossary_explains_them():
+    from types import SimpleNamespace
+
+    from conifer_harness.report import _plain, data_notes
+
+    one = "Reliance Industries: 1 gaps longer than 10 days: 2026-03-03 to 2026-03-20"
+    assert _plain(one) == (
+        "Reliance Industries: no prices from 3 Mar to 20 Mar 2026; the move across each gap was left out "
+        "of the simulation and the measures"
+    )
+    many = "X: 4 gaps longer than 10 days: 2023-12-28 to 2024-01-12, 2024-06-01 to 2024-06-15, 2025-01-01 to 2025-01-20"
+    assert _plain(many).startswith(
+        "X: no prices from 28 Dec 2023 to 12 Jan 2024, from 1 Jun to 15 Jun 2024 and from 1 Jan to 20 Jan 2025"
+    )
+    assert ", and 1 more gap; the move across" in _plain(many)
+    assert _plain("X: 2 gaps longer than 10 days") == "X: 2 gaps in prices longer than 10 days"
+
+    gap = SimpleNamespace(label="A", excluded=[], warnings=["INE002A01018: " + one.split(": ", 1)[1]])
+    report = SimpleNamespace(portfolios=[gap], is_comparison=False, gap_days_left_out=2)
+    notes = data_notes(report, {"INE002A01018": "Reliance Industries"})
+    assert any(n.startswith("Reliance Industries: no prices from 3 Mar to 20 Mar 2026") for n in notes)
+    assert "2 days of history left out because a holding's prices had a gap (see Price gaps)" in notes
+    terms = [t for t, _ in glossary(report, "6%")]
+    assert "Price gaps" in terms
+    gap.warnings, report.gap_days_left_out = [], 0
+    assert "Price gaps" not in [t for t, _ in glossary(report, "6%")]
+
+
 def test_at_a_glance_marks_the_better_side():
     from types import SimpleNamespace
 

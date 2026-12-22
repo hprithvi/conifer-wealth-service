@@ -14,7 +14,7 @@ import io
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from fpdf import FPDF
 
@@ -76,17 +76,36 @@ def readable_note(note: str, names: dict[str, str]) -> str:
     return _ISIN_PREFIX.sub(lambda m: f"{names.get(m.group(1), m.group(1))}: ", note)
 
 
-_GAPS = re.compile(r"\b(\d+) gaps longer than (\d+) days")
+_GAPS = re.compile(r"\b(\d+) gaps longer than (\d+) days(?:: ([0-9-]+ to [0-9-]+(?:, [0-9-]+ to [0-9-]+)*))?")
+
+
+def _day(d: date, year: bool) -> str:
+    return f"{d.day} {d:%b}" + (f" {d.year}" if year else "")
+
+
+def _span(text: str) -> str:
+    """'2026-03-03 to 2026-03-20' -> 'from 3 Mar to 20 Mar 2026'."""
+    a, b = (date.fromisoformat(x) for x in text.split(" to "))
+    return f"from {_day(a, a.year != b.year)} to {_day(b, True)}"
+
+
+def _plain_gaps(m: re.Match) -> str:
+    n, days, spans = int(m.group(1)), m.group(2), m.group(3)
+    if not spans:  # older wording without dates
+        return f"{n} gap{'s' if n != 1 else ''} in prices longer than {days} days"
+    shown = spans.split(", ")
+    parts = [_span(s) for s in shown]
+    text = "no prices " + (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0])
+    more = n - len(shown)
+    if more:
+        text += f", and {more} more gap{'s' if more != 1 else ''}"
+    return text + "; the move across each gap was left out of the simulation and the measures"
 
 
 def _plain(note: str) -> str:
-    """Tidy engine wording: '1 gaps longer than 10 days' -> '1 gap in prices longer than 10 days'."""
-    return _GAPS.sub(
-        lambda m: (
-            f"{m.group(1)} gap{'s' if m.group(1) != '1' else ''} in prices longer than {m.group(2)} days"
-        ),
-        note,
-    )
+    """Tidy engine wording: '1 gaps longer than 10 days: 2026-03-03 to 2026-03-20' ->
+    'no prices from 3 Mar to 20 Mar 2026; the move across each gap was left out of ...'."""
+    return _GAPS.sub(_plain_gaps, note)
 
 
 def data_notes(report: Report, names: dict[str, str]) -> list[str]:
@@ -97,6 +116,13 @@ def data_notes(report: Report, names: dict[str, str]) -> list[str]:
         notes += [_plain(readable_note(w, names)) for w in a.warnings]
         for n in dict.fromkeys(notes):
             found.setdefault(n, []).append(a.label)
+    if report.gap_days_left_out:
+        n = report.gap_days_left_out
+        found.setdefault(
+            f"{n} day{'s' if n != 1 else ''} of history left out because a holding's prices had a gap "
+            "(see Price gaps)",
+            [a.label for a in report.portfolios],
+        )
     if not report.is_comparison:
         return list(found)
     every = len(report.portfolios)
