@@ -34,6 +34,7 @@ class Portfolio:
     kind: str  # "current" | "model"
     client_id: str | None
     created_at: str
+    size: int | None = None  # number of holdings, when it was asked for
 
 
 def check_nickname(nickname: str) -> str:
@@ -84,6 +85,21 @@ def prefixed_label(name: str, nickname: str | None, today: date) -> str:
     return prefix + NAME_SEPARATOR + name[: max(room, 1)].rstrip()
 
 
+def short_label(label: str, nickname: str | None) -> str:
+    """The name without the client's nickname in front, for pages that already say whose it is."""
+    prefix = f"{nickname}{NAME_SEPARATOR}"
+    return label[len(prefix) :] if nickname and label.startswith(prefix) else label
+
+
+def with_nickname(name: str, nickname: str | None) -> str:
+    """The reverse of short_label, trimmed to 80 characters."""
+    name = " ".join(name.split())
+    if not name:
+        raise StoreError("Use a name of 1 to 80 characters.")
+    prefix = f"{nickname}{NAME_SEPARATOR}" if nickname else ""
+    return (prefix + name)[:80].rstrip()
+
+
 class PortfolioStore:
     def __init__(self, rest: Rest):
         self.rest = rest
@@ -106,6 +122,29 @@ class PortfolioStore:
     def delete_client(self, client_id: str) -> int:
         return len(self.rest.delete("clients", {"id": f"eq.{client_id}"}))
 
+    def rename_client(self, client: Client, nickname: str) -> Client:
+        """Change the nickname, here and at the front of the names of the client's portfolios."""
+        nickname = check_nickname(nickname)
+        if nickname == client.nickname:
+            return client
+        try:
+            self.rest.update("clients", {"id": f"eq.{client.id}"}, {"nickname": nickname})
+        except RestError as exc:
+            if exc.status == 409:
+                raise StoreError(f"You already have a client called {nickname}.") from None
+            raise StoreError(f"Couldn't rename the client ({exc.status}).") from None
+        try:
+            for p in self.portfolios(client_id=client.id):
+                name = short_label(p.label, client.nickname)
+                if name != p.label:
+                    self.rename_portfolio(p.id, with_nickname(name, nickname))
+        except (RestError, StoreError):
+            raise StoreError(
+                f"The client is now {nickname}, but some portfolio names still start with the old nickname. "
+                "You can rename those from the Holdings tab or the Models page."
+            ) from None
+        return Client(client.id, nickname)
+
     # -- portfolios ---------------------------------------------------------------------------
     def portfolios(self, kind: str | None = None, client_id: str | None = None) -> list[Portfolio]:
         params = {"order": "created_at.desc"}
@@ -113,10 +152,26 @@ class PortfolioStore:
             params["kind"] = f"eq.{kind}"
         if client_id:
             params["client_id"] = f"eq.{client_id}"
-        return [
-            Portfolio(r["id"], r["label"], r["kind"], r.get("client_id"), r["created_at"])
-            for r in self.rest.select("portfolios", params)
-        ]
+        return [self._portfolio(r) for r in self.rest.select("portfolios", params)]
+
+    def portfolios_with_sizes(self) -> list[Portfolio]:
+        """Every portfolio, newest first, with its number of holdings, in one request."""
+        rows = self.rest.select("portfolios", {"select": "*,holdings(isin)", "order": "created_at.desc"})
+        return [self._portfolio(r) for r in rows]
+
+    @staticmethod
+    def _portfolio(r: dict) -> Portfolio:
+        held = r.get("holdings")
+        size = None if held is None else len(held)
+        return Portfolio(r["id"], r["label"], r["kind"], r.get("client_id"), r["created_at"], size)
+
+    def rename_portfolio(self, portfolio_id: str, label: str) -> str:
+        label = check_label(label)
+        try:
+            self.rest.update("portfolios", {"id": f"eq.{portfolio_id}"}, {"label": label})
+        except RestError as exc:
+            raise StoreError(f"Couldn't rename the portfolio ({exc.status}).") from None
+        return label
 
     def save(self, label: str, kind: str, weights: dict[str, float], client_id: str | None = None) -> str:
         """Save a portfolio and its holdings. If the holdings can't be saved, the portfolio row is

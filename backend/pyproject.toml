@@ -33,7 +33,7 @@ dev = [
 ]
 # The Streamlit app in ../harness (see docs/landing-page.md):  pip install -e "backend[harness]"
 harness = [
-    "streamlit>=1.52",
+    "streamlit>=1.69",  # tabs that load only when opened
     "fpdf2>=2.8",
     "plotly>=5.24",
     "matplotlib>=3.9",

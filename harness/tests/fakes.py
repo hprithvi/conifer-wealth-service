@@ -48,6 +48,10 @@ class FakeRest:
 
     def select(self, table, params=None):
         rows = [dict(r) for r in self._visible(table) if self._match(r, params)]
+        if "holdings(isin)" in (params or {}).get("select", ""):
+            for r in rows:
+                held = [h for h in self.db.rows["holdings"] if h["portfolio_id"] == r["id"]]
+                r["holdings"] = [{"isin": h["isin"]} for h in held]
         order = (params or {}).get("order")
         if order:
             col, _, direction = order.partition(".")
@@ -87,6 +91,10 @@ class FakeRest:
 
     def update(self, table, filters, values):
         hit = [r for r in self._visible(table) if self._match(r, filters)]
+        if table == "clients" and any(
+            c["nickname"] == values.get("nickname") for c in self._visible(table) if c not in hit
+        ):
+            raise RestError(409, "duplicate")
         for r in hit:
             r.update(values)
         return hit

@@ -45,6 +45,8 @@ backend/
     golden/      locked expected outputs; any change in results fails
 frontend/        React + TypeScript app (Vite): home page, email-OTP login, consent, dashboard
 harness/         Streamlit app: public landing page, then the adviser tools behind login
+  conifer_harness/adviser/   logged-in pages, built around the client: client list, statements,
+                             reports and comparisons, a view to present, model library
 docs/            setup guides (auth-setup.md: Supabase email OTP; landing-page.md: cold-email campaigns)
 ```
 

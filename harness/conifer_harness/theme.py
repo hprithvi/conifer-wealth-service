@@ -51,25 +51,37 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] :is(p, a) {{
   color: {ON_FIELD_SOFT}; overflow-wrap: anywhere;
 }}
-[data-testid="stSidebar"] [role="radiogroup"] {{ gap: 2px; }}
-[data-testid="stSidebar"] [role="radiogroup"] label {{
-  width: 100%; margin: 0; padding: 0.5rem 0.8rem; border-radius: 10px;
+/* the sidebar holds the brand, so show it beside the arrow while the sidebar is collapsed */
+[data-testid="stHeader"] :has(> [data-testid="stExpandSidebarButton"])::after {{
+  content: "Conifer"; align-self: center; margin-left: 0.6rem; white-space: nowrap;
+  font-weight: 700; font-size: 1.45rem; line-height: 1; letter-spacing: -0.03em; color: {GREEN_DARK};
 }}
-/* the filled row marks the current page, so the radio circle isn't needed */
-[data-testid="stSidebar"] [role="radiogroup"] label > div > div:first-child:not([data-testid]) {{
+.stApp:has(.st-key-present) [data-testid="stHeader"] :has(> [data-testid="stExpandSidebarButton"])::after {{
+  content: none;
+}}
+/* the filled button marks the current section */
+.st-key-nav button {{ padding: 0.5rem 0.8rem; border-radius: 10px; }}
+.st-key-nav button, .st-key-nav button div {{ justify-content: flex-start; text-align: left; }}
+.st-key-nav button[kind="tertiary"]:hover {{ background: rgba(243, 248, 241, 0.1); }}
+.st-key-nav button[kind="primary"] p {{ color: {FIELD}; font-weight: 600; }}
+.st-key-nav button[kind="primary"]:hover {{ background: {LIME}; border-color: {LIME}; }}
+[data-testid="stSidebar"] button:focus-visible {{ outline: 3px solid {ON_FIELD}; outline-offset: 2px; }}
+[class*="st-key-row_"] {{ padding: 0.8rem 1.1rem; }}
+
+/* the clean view for showing a client: larger type, no sidebar */
+.stApp:has(.st-key-present) :is([data-testid="stSidebar"], [data-testid="stExpandSidebarButton"]) {{
   display: none;
 }}
-[data-testid="stSidebar"] [role="radiogroup"] label:hover {{ background: rgba(243, 248, 241, 0.1); }}
-[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {{ background: {LIME}; }}
-[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p {{
-  color: {FIELD}; font-weight: 600;
-}}
-[data-testid="stSidebar"] [role="radiogroup"] label:has(input:focus-visible) {{
-  outline: 3px solid {ON_FIELD}; outline-offset: 2px;
-}}
+.st-key-present {{ max-width: 1280px; margin: 0 auto; }}
+.st-key-present [data-testid="stMarkdownContainer"] {{ font-size: 1.15rem; }}
+.st-key-present .cw-figs {{ gap: 1.2rem 3.2rem; }}
+.st-key-present .cw-figs span {{ font-size: 1.05rem; }}
+.st-key-present .cw-figs b {{ font-size: clamp(2.2rem, 4vw, 3.4rem); }}
 
-/* login: the whole window in evergreen, with the form on a white card */
-.stApp:has(.st-key-login) {{ background: {FIELD}; }}
+/* login: the whole window in evergreen with conifers along its foot, and the form on a white card */
+.stApp:has(.st-key-login) {{
+  background: {FIELD} url("app/static/login-forest.svg") no-repeat center bottom / max(100%, 1300px) auto;
+}}
 .stApp:has(.st-key-login) [data-testid="stHeader"] {{ background: transparent; pointer-events: none; }}
 [data-testid="stMainBlockContainer"]:has(.st-key-login) {{ padding-top: 0; }}
 .st-key-login {{ max-width: 1160px; margin: -1rem auto 0; padding-top: 1.4rem; }}
@@ -173,6 +185,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .st-key-footer {{ border-top: 1px solid rgba(213, 229, 219, 0.3); padding-top: 1.4rem; margin-top: 3rem; }}
 
 @media (max-width: 640px) {{
+  .stApp:has(.st-key-login) {{ background-position: 88% bottom; }}  /* keeps the lime tree in view */
   /* phones: words and buttons first, then the drawing */
   .st-key-hero {{ padding-bottom: 1.5rem; }}
   .st-key-hero > :has(.st-key-hero_text), .st-key-hero > .st-key-hero_text {{ order: 1; }}

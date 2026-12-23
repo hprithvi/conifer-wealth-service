@@ -114,3 +114,37 @@ def test_portfolio_name_cannot_hold_personal_details(label):
 
     with pytest.raises(StoreError, match="PAN, email address or phone number"):
         check_label(label)
+
+
+def test_rename_client_carries_to_its_portfolio_names(db):
+    s = PortfolioStore(FakeRest(db, "a"))
+    c, other = s.add_client("Ash"), s.add_client("Birch")
+    s.save("Ash \u2013 2026-12-01 \u2013 CAS", "current", {"INF879O01027": 1.0}, c.id)
+    s.save("My own name", "model", {"INF879O01027": 1.0}, c.id)
+    s.save("Ash \u2013 lookalike", "current", {"INF879O01027": 1.0}, other.id)
+    s.rename_client(c, "A much longer nickname for this one here")
+    labels = {p.label for p in s.portfolios()}
+    assert "A much longer nickname for this one here \u2013 2026-12-01 \u2013 CAS" in labels
+    assert {"My own name", "Ash \u2013 lookalike"} <= labels
+    with pytest.raises(StoreError, match="already have"):
+        s.rename_client(other, "A much longer nickname for this one here")
+
+
+def test_renamed_portfolio_is_checked_and_trimmed(db):
+    from conifer_harness.store import short_label, with_nickname
+
+    s = PortfolioStore(FakeRest(db, "a"))
+    pid = s.save("Mine", "model", {"INF879O01027": 1.0})
+    with pytest.raises(StoreError):
+        s.rename_portfolio(pid, "ABCDE1234F")
+    assert len(with_nickname("x" * 90, "Ash")) == 80
+    assert short_label(with_nickname("CAS", "Ash"), "Ash") == "CAS"
+    with pytest.raises(StoreError):
+        with_nickname("  ", "Ash")
+
+
+def test_sizes_come_with_the_portfolios(db):
+    s = PortfolioStore(FakeRest(db, "a"))
+    s.save("Mine", "model", {"INF879O01027": 0.5, "INE040A01034": 0.5})
+    assert [p.size for p in s.portfolios_with_sizes()] == [2]
+    assert [p.size for p in s.portfolios()] == [None]
