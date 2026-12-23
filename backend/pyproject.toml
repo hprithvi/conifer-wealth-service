@@ -31,12 +31,13 @@ dev = [
     "ruff>=0.5",
     "pip-audit>=2.7",
 ]
-# The Streamlit test harness in ../harness (not deployed):  pip install -e "backend[harness]"
+# The Streamlit app in ../harness (see docs/landing-page.md):  pip install -e "backend[harness]"
 harness = [
-    "streamlit>=1.40",
+    "streamlit>=1.52",
     "fpdf2>=2.8",
     "plotly>=5.24",
     "matplotlib>=3.9",
+    "pypdfium2>=4.30",  # the report's first page as an image, on the landing page
 ]
 
 [tool.setuptools.packages.find]

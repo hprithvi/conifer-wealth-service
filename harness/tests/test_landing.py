@@ -4,13 +4,14 @@ import re
 from pathlib import Path
 
 from conifer_harness import landing
+from conifer_harness.interest import AUDIENCES
 
 DB = Path(__file__).parents[2] / "backend" / "conifer" / "db"
 CLIENT_TABLES = ("clients", "portfolios", "holdings", "runs", "user_settings")
 
 
-def columns() -> dict[str, set[str]]:
-    """Every column each client-data table can have, from create table and add column."""
+def columns(tables=CLIENT_TABLES) -> dict[str, set[str]]:
+    """Every column these tables can have, from create table and add column."""
     sql = "\n".join(p.read_text() for p in sorted(DB.glob("*.sql")))
     sql = re.sub(r"--[^\n]*", "", sql)
     out: dict[str, set[str]] = {}
@@ -23,7 +24,7 @@ def columns() -> dict[str, set[str]]:
         out[m.group(1)] = cols
     for m in re.finditer(r"alter table (?:public\.)?(\w+) add column if not exists (\w+)", sql):
         out.setdefault(m.group(1), set()).add(m.group(2))
-    return {t: c for t, c in out.items() if t in CLIENT_TABLES}
+    return {t: c for t, c in out.items() if t in tables}
 
 
 def test_holdings_store_only_isin_and_weight():
@@ -58,9 +59,35 @@ def test_client_tables_are_the_ones_described():
     assert "label" in columns()["portfolios"]
 
 
+def test_landing_tables_hold_only_what_the_page_says():
+    tags = {"id", "audience", "campaign", "variant", "created_at"}
+    found = columns(("landing_events", "access_requests"))
+    assert found["landing_events"] == tags | {"event"}
+    assert found["access_requests"] == tags | {"email", "role", "note"}
+    for word in ("email", "role", "note", "link", "12 months"):
+        assert word in landing.REQUEST_STORED
+    details = " ".join(landing.PRIVACY_REQUESTS)
+    assert "campaign tags" in details and "12 months" in details and "IP address" in details
+
+
+def test_both_versions_are_complete_and_dont_promise_branding():
+    assert set(landing.LEDES) == set(AUDIENCES)
+    pairs = [*landing.PDF_POINTS, *landing.STEPS]
+    words = " ".join([*landing.LEDES.values(), *(x for p in pairs for x in p)]).lower()
+    assert "white-label" not in words and "your logo" not in words and "your brand" not in words
+
+
+def test_the_slider_names_kinds_not_products():
+    pool = {isin for isins in landing.SAMPLE_POOL.values() for isin in isins}
+    assert {isin for isin, _ in landing.SPREAD_HOLDINGS} <= pool
+    names = " ".join(name for _, name in landing.SPREAD_HOLDINGS)
+    assert not re.search("HDFC|ICICI|SBI|Motilal", names)
+
+
 def test_privacy_text_matches():
     stored = " ".join(landing.PRIVACY_STORED)
     assert "only its ISIN" in stored and "percentage weight" in stored
+    assert "ISIN and its percentage weight" in landing.PRIVACY_TEXT.replace("\n", " ")
     never = " ".join(landing.PRIVACY_NOT_STORED)
     for item in ("CAS PDF", "password", "PAN", "units held", "rupee values"):
         assert item in never

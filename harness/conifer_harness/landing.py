@@ -1,4 +1,4 @@
-"""Words and the dummy portfolio for the logged-out landing page.
+"""Words and the dummy portfolio for the logged-out landing page, in a version for each audience.
 
 Every privacy statement here must stay literally true: it is checked against the schema by
 tests/test_landing.py.
@@ -58,94 +58,73 @@ def sample_portfolios(seed: int = SAMPLE_SEED) -> tuple[dict[str, float], dict[s
     return random_portfolio(rng), random_portfolio(rng)
 
 
-HEADLINE = "See your whole portfolio in one report: funds, ETFs and stocks together."
-TAGLINE = (
-    "See how a whole portfolio really behaves: how its holdings move together, and what could happen next."
+HEADLINE = "Ten good investments can still fall together."
+
+# The line under the headline, for each audience. Keep every claim to what the app does today:
+# reports carry no adviser or distributor branding.
+LEDES = {
+    "adviser": "Upload a client's CAS. See which holdings move together, what the next 12 months could "
+    "look like, and how your model compares.",
+    "distributor": "Upload a client's CAS. See their funds, ETFs and stocks as one portfolio, how "
+    "diversified it really is, and what the next 12 months could look like.",
+}
+
+SPREAD_TITLE = "Five holdings or one bet?"
+SPREAD_TEXT = (
+    "Change the number of holdings and watch the range of possible outcomes move. What matters isn't how "
+    "many there are, but whether they move together."
 )
-
-# (icon, title, one line, page to open after login, button)
-PLUGS = [
-    (":material/fact_check:", "Get your portfolio's reality check",
-     "Upload a CAS: see how diversified it really is and what the next 6-12 months could bring.",
-     "Read a CAS", "Check my portfolio"),
-    (":material/science:", "Build a model portfolio",
-     "No CAS needed: pick funds, ETFs and stocks, see the report, compare with a client's if you like.",
-     "Model portfolio", "Open the playground"),
-]  # fmt: skip
-
-CHIPS = ["No names or PAN stored", "Funds, ETFs and stocks together", "10,000 simulated futures"]
-
-HERO_TILES = [(":material/savings:", "Mutual funds"), (":material/candlestick_chart:", "ETFs"),
-              (":material/show_chart:", "Stocks")]  # fmt: skip
-
-WHY_SHORT = (
-    "**A portfolio is not just the sum of its parts.** Two holdings that each swing a lot can swing "
-    "far less together, when one tends to rise as the other falls. Conifer measures how your "
-    "holdings move together, not just how each one does."
-)
-
-WHY = """
-**A portfolio is not just the sum of its parts.**
-
-Ten good funds can still make a fragile portfolio if they all rise and fall on the same days.
-What drives long-term results is not only what each holding does on its own, but **how the
-holdings move together**: whether some hold up, or even rise, on the days others fall.
-
-Two portfolios with the same funds' average return can end up far apart: the one whose holdings
-cushion each other falls less in bad years, recovers sooner and compounds from a higher base.
-Conifer measures exactly that: how evenly money is spread, how independently the holdings move,
-and how often they offset each other, then simulates thousands of possible futures from real
-market history to show the range of outcomes, not a single guess.
-"""
-
-# (icon, title, one line) for the feature cards
-FEATURES = [
-    (":material/category:", "All in one place",
-     "Mutual funds, ETFs and stocks analysed together, in one portfolio and one report."),
-    (":material/description:", "Whole portfolio from statements",
-     "CAMS+KFintech and NSDL/CDSL statements read together; holdings in both are counted once."),
-    (":material/monitoring:", "The full risk picture",
-     "Volatility, past return, largest past fall, Sharpe ratio and three diversification scores."),
-    (":material/hub:", "How holdings move together",
-     "A correlation matrix showing which holdings rise and fall together (up to 6 holdings)."),
-    (":material/timeline:", "Possible futures",
-     "10,000 simulations: bottom 10%, median and top 10% over 6 and 12 months, with a fan chart of paths."),
-    (":material/compare_arrows:", "Model vs current",
-     "Build a model portfolio and compare it with a client's, with the better figures highlighted."),
-]  # fmt: skip
-
-# Two independent ways in: "How it works" shows them side by side.
-PATHS = [
-    (":material/fact_check:", "Check a portfolio", [
-        (":material/upload_file:", "Upload CAS"),
-        (":material/checklist:", "Confirm holdings"),
-        (":material/insights:", "See the report"),
-        (":material/download:", "Download PDF"),
-    ]),
-    (":material/science:", "Build a model portfolio", [
-        (":material/search:", "Pick funds, ETFs or stocks"),
-        (":material/tune:", "Set weights and horizon"),
-        (":material/insights:", "See the report"),
-        (":material/compare_arrows:", "Compare with a saved portfolio (optional)"),
-    ]),
-]  # fmt: skip
-
-CAS_FLOW = [
-    (":material/savings:", "CAMS+KFintech CAS", "Mutual fund folios"),
-    (":material/account_balance:", "NSDL or CDSL CAS", "Stocks, ETFs, funds in demat"),
-    (":material/join:", "Upload both together", "One portfolio, nothing counted twice"),
+# The slider's portfolio: 1 to 5 of these in equal parts, in this order. Shown by kind, not by name,
+# so the page never seems to recommend or criticise a particular fund or stock.
+SPREAD_HOLDINGS = [
+    ("INE040A01034", "Bank stock"),
+    ("INF109K016L0", "Large cap fund"),
+    ("INF200K01T51", "Small cap fund"),
+    ("INF247L01AH0", "US index fund"),
+    ("INF179KC1981", "Gold ETF"),
 ]
 
-SCORES = [
-    (":material/pie_chart:", "Spread", "Is money spread evenly, or piled into a few holdings?"),
-    (":material/call_split:", "Independence", "Do the holdings move differently from each other day to day?"),
-    (":material/swap_vert:", "Offset", "On days some holdings fall, do others rise and cushion the fall?"),
+PDF_TITLE = "What you hand the client"
+PDF_POINTS = [
+    ("How the holdings move together", "A correlation grid and three scores from 0 to 100."),
+    ("The range of outcomes", "Bottom 10%, median and top 10% over 6 and 12 months, not a single guess."),
+    (
+        "Current against model",
+        "Both portfolios on the same prices and dates, with the better figures marked.",
+    ),
 ]
 
-PRIVACY_KEPT_SHORT = ["Your login email", "Client nickname", "Portfolio name",
-                      "Each holding's ISIN and % weight", "Report settings (horizon, dates)"]  # fmt: skip
-PRIVACY_NEVER_SHORT = ["The CAS PDF and its password", "Names, PAN, address, email, phone",
-                       "Folio and demat account numbers", "Units held and rupee values"]  # fmt: skip
+STEPS_TITLE = "From CAS to PDF in three steps"
+STEPS = [
+    ("Upload the statements", "CAMS+KFintech for mutual funds, NSDL or CDSL for the demat account. A fund in "
+     "both is counted once."),
+    ("Confirm the holdings", "Check what was read, and leave out anything you don't want analysed."),
+    ("Download the report", "On its own, or next to a model portfolio you've built."),
+]  # fmt: skip
+
+PRIVACY_TITLE = "We never store the CAS"
+PRIVACY_TEXT = (
+    "No names, PAN, folio numbers or rupee values. If you save a portfolio, we keep each holding's ISIN "
+    "and its percentage weight, under a nickname you choose for the client."
+)
+
+TEAM_TITLE = "Who's behind Conifer"
+TEAM_NAMES = "Prithvi and Suman"
+TEAM_TEXT = (
+    "We're building Conifer and testing it with a small group. We'd like to hear from advisers and "
+    "distributors about what helps in a client conversation, and what doesn't."
+)
+
+REQUEST_TITLE = "Request access"
+REQUEST_HEADING = "Try it on one real client"
+REQUEST_INTRO = (
+    "Conifer is open by invitation while we test it. Tell us where to reach you and we'll be in touch."
+)
+REQUEST_STORED = (
+    "We store your email, role, note and which email link brought you here, to reply to you and to see "
+    "who finds Conifer useful. Kept for 12 months."
+)
+REQUEST_DONE = "Thank you. Your request is in, and we'll reply by email."
 
 PRIVACY_SUMMARY = (
     "Conifer never stores a client's name, PAN or any other personal detail. For each holding it keeps "
@@ -174,12 +153,19 @@ PRIVACY_NOT_STORED = [
     "Anything about holdings you choose to leave out.",
 ]
 
+PRIVACY_REQUESTS = [
+    "If you request access: your email address, role, optional note, the page version you saw and the "
+    "campaign tags in the link you used. They are cleared after 12 months, or sooner if you ask.",
+    "Visits to this page are counted by campaign: the page version, campaign tags, what was opened and "
+    "when. Conifer doesn't record your IP address or anything that identifies you in these counts.",
+]
+
 PRIVACY_OTHER = [
     "Each adviser can only see, change or delete their own clients and portfolios; the database "
     "enforces this for every request.",
     "Reports and PDFs are built on request and not kept; downloading one saves it only on your device.",
     "Supabase, which hosts the database, keeps its own sign-in records (such as login times and IP "
-    "addresses) for security.",
+    "addresses) for security. Streamlit, which hosts this page, keeps its own server logs.",
 ]
 
 CAS_COVERAGE = (

@@ -13,7 +13,14 @@ import psycopg
 
 from conifer_harness.settings import ROOT, get_settings
 
-FILES = ["schema.sql", "market_data.sql", "002_clients.sql", "003_user_seed.sql", "004_label_privacy.sql"]
+FILES = [
+    "schema.sql",
+    "market_data.sql",
+    "002_clients.sql",
+    "003_user_seed.sql",
+    "004_label_privacy.sql",
+    "005_interest.sql",
+]
 DB_DIR = ROOT / "backend" / "conifer" / "db"
 
 

@@ -6,11 +6,13 @@ export const ALLOWED_EVENTS = [
   "login", "logout", "session_timeout", "page_view", "element_click", "cas_uploaded",
   "cas_upload_failed", "holdings_confirmed", "manual_portfolio_created", "model_portfolio_run",
   "comparison_viewed", "report_downloaded", "portfolio_saved", "feedback_opened", "sample_report_viewed",
+  "access_request_clicked", "access_request_sent",
 ] as const;
 export type AnalyticsEvent = (typeof ALLOWED_EVENTS)[number];
 
 export const ALLOWED_PROPERTIES = [
   "page", "element", "device_type", "duration_seconds", "error_kind", "horizon_months",
+  "audience", "campaign", "variant",
 ] as const;
 type Prop = (typeof ALLOWED_PROPERTIES)[number];
 export type Props = Partial<Record<Prop, string | number | boolean>>;

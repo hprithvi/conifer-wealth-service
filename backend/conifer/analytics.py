@@ -26,6 +26,8 @@ ALLOWED_EVENTS = frozenset({
     "portfolio_saved",
     "feedback_opened",
     "sample_report_viewed",
+    "access_request_clicked",
+    "access_request_sent",
 })
 
 ALLOWED_PROPERTIES = frozenset({
@@ -35,6 +37,9 @@ ALLOWED_PROPERTIES = frozenset({
     "duration_seconds",
     "error_kind",  # e.g. "wrong_password"; never the message text
     "horizon_months",
+    "audience",  # landing page version: "adviser" | "distributor"
+    "campaign",  # tag from an email link, e.g. "ria-jan"; never identifies a recipient
+    "variant",  # email version, e.g. "a"
 })
 
 FORBIDDEN_HINTS = ("isin", "fund", "scheme", "amount", "value", "weight", "units", "pan",

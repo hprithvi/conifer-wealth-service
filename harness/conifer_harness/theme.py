@@ -1,150 +1,196 @@
-"""Conifer brand look for the Streamlit app: palette, a small CSS layer and green-dot chips.
+"""Conifer's look for the Streamlit app: evergreen and lime on the landing page, clean white
+elsewhere, set in Bricolage Grotesque.
 
-Colours come from coniferwealth.in (Tailwind neutral dark with emerald accents); the base theme
-is in .streamlit/config.toml at the repository root.
+The base theme and the font are in .streamlit/config.toml at the repository root; this adds the
+palette names and a small CSS layer.
 """
 
 from __future__ import annotations
 
 import html
 
-GREEN = "#10B981"  # emerald-500: accents, dots, the current / single portfolio
-GREEN_DARK = "#059669"  # emerald-600: primary buttons
-BLUE = "#1D4ED8"  # blue-700: card edges and the active-tab underline
-BLUE_CHART = "#2563EB"  # blue-600: the model portfolio in charts (brighter, so lines show on dark)
-RED = "#F87171"  # red-400: "never stored" (7.0:1 contrast on the card background)
-BG = "#0A0A0A"
-CARD = "#12171D"
-BORDER = "#262626"
-MUTED = "#A3A3A3"
-TEXT = "#FAFAFA"
+GREEN = "#0F7B57"  # marks: the current / single portfolio, ticks, accents
+GREEN_DARK = "#0B5C41"  # primary buttons and links
+FIELD = "#0C3B2C"  # the landing page's evergreen sections
+LIME = "#CBF15B"  # the accent on evergreen: buttons and the median line
+ON_FIELD = "#F3F8F1"
+ON_FIELD_SOFT = "#D5E5DB"
+BLUE = "#3B63D1"  # the model portfolio
+PANEL = "#F1F5F2"
+RULE = "#D9E2DC"
+MUTED = "#4A5550"
+TEXT = "#101513"
 
 CSS = f"""
 <style>
-/* system font for text only: icon elements keep their own icon font */
-html, body, .stApp, p, li, label, input, textarea, h1, h2, h3, h4, h5, h6,
-[data-testid="stMarkdownContainer"], button p, [data-baseweb="tab"] p {{
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+h1, h2, h3 {{ letter-spacing: -0.03em; text-wrap: balance; }}
+a, [data-testid="stMarkdownContainer"] a {{ color: {GREEN_DARK}; text-underline-offset: 3px; }}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: {MUTED}; opacity: 1; }}
+[class*="st-key-card"] {{ background: {PANEL}; border: 0 !important; padding: 1rem !important; }}
+[data-testid="stTab"] {{ flex: none; }}
+[role="tablist"] {{ gap: 24px !important; overflow-x: auto; scrollbar-width: none; }}
+[data-testid="stTab"][aria-selected="true"] p, [data-testid="stExpander"] summary p {{ font-weight: 600; }}
+.cw-brand {{ font-weight: 700; font-size: 1.45rem; letter-spacing: -0.03em; }}
+
+/* landing page: a centred column, with evergreen sections that run to the window's edges */
+[data-testid="stMain"]:has(.st-key-landing) {{ overflow-x: clip; }}
+[data-testid="stMainBlockContainer"]:has(.st-key-landing) {{ padding-top: 0; padding-bottom: 0; }}
+.stApp:has(.st-key-landing) [data-testid="stHeader"] {{ background: transparent; pointer-events: none; }}
+.st-key-landing {{ max-width: 1160px; margin: -1rem auto 0; gap: 0; }}
+.st-key-hero, .st-key-sec_request {{ position: relative; isolation: isolate; color: {ON_FIELD}; }}
+.st-key-hero::before, .st-key-sec_request::before {{
+  content: ""; position: absolute; z-index: -2; top: 0; bottom: 0; left: 50%; width: 100vw;
+  transform: translateX(-50%); background: {FIELD};
 }}
-[data-testid="stIconMaterial"], span[role="img"][aria-label$=" icon"] {{
-  font-family: "Material Symbols Rounded" !important;
+.st-key-hero {{ padding: 1.4rem 0 3rem; gap: 0; }}
+.st-key-open_login button, .st-key-open_login button p {{ color: {ON_FIELD}; }}
+.cw-hero {{
+  font-size: clamp(3.2rem, 8vw, 6.5rem) !important; line-height: 0.95 !important; font-weight: 700 !important;
+  letter-spacing: -0.05em !important; color: {ON_FIELD}; max-width: 7.6em;
+  padding: 2rem 0 0 !important; margin: 0 !important;
 }}
-h1, h2, h3 {{ letter-spacing: -0.02em; }}
-/* cards: bordered containers made with a card_ or cardg_ key (cardg_ adds the green top edge) */
-[class*="st-key-card"] {{
-  background: linear-gradient(180deg, {CARD} 0%, #0E1216 100%);
-  border-color: {BORDER} !important;
-  border-radius: 10px !important;
+.st-key-hero_text {{ max-width: 34rem; }}
+.st-key-masthead .cw-brand {{ margin-bottom: 1rem; }}
+.cw-lede {{ font-size: 1.15rem; line-height: 1.5; color: {ON_FIELD_SOFT}; }}
+.st-key-hero_buttons {{ margin: 0.4rem 0 1.4rem; }}
+.st-key-request_hero button, .st-key-sample_hero button {{ padding: 0.75rem 1.7rem; }}
+.st-key-request_hero button p, .st-key-sample_hero button p {{ font-size: 1.08rem; font-weight: 600; }}
+.st-key-request_hero button, .st-key-sec_request button[kind$="ormSubmit"] {{
+  background: {LIME}; border-color: {LIME}; color: {FIELD};
 }}
-[class*="st-key-cardg_"] {{ border-top: 2px solid {GREEN} !important; }}
-[class*="st-key-cardb_"] {{ border-top: 2px solid {BLUE} !important; }}
-/* text: titles white, body in cards muted grey, icons grey */
-[class*="st-key-card"] p, [class*="st-key-card"] li {{ color: {MUTED}; }}
-[class*="st-key-card"] strong, [class*="st-key-card"] h1, [class*="st-key-card"] h2,
-[class*="st-key-card"] h3, [class*="st-key-card"] h4, [class*="st-key-card"] h5 {{ color: {TEXT}; }}
-span[role="img"][aria-label$=" icon"], [data-testid="stExpander"] summary [data-testid="stIconMaterial"] {{
-  color: {MUTED};
+.st-key-request_hero button:hover, .st-key-sec_request button[kind$="ormSubmit"]:hover {{
+  background: #DDF98A; border-color: #DDF98A; color: {FIELD};
 }}
-a, [data-testid="stMarkdownContainer"] a {{ color: {TEXT} !important; text-decoration: underline; }}
-/* primary buttons: green with dark text, like the site's "Get Started" */
-button[kind="primary"], button[data-testid="stBaseButton-primary"] {{
-  background-color: {GREEN_DARK} !important; border-color: {GREEN_DARK} !important;
-  color: #0A0A0A !important; font-weight: 600;
+.st-key-sample_hero button {{ background: transparent; border-color: {ON_FIELD_SOFT}; color: {ON_FIELD}; }}
+.st-key-sample_hero button:hover {{ border-color: {LIME}; color: {LIME}; }}
+.st-key-hero button:focus-visible, .st-key-sec_request button:focus-visible {{
+  outline: 3px solid {LIME}; outline-offset: 3px;
 }}
-button[kind="primary"]:hover, button[data-testid="stBaseButton-primary"]:hover {{
-  background-color: {GREEN} !important; border-color: {GREEN} !important;
+
+/* the outcomes drawing across the hero */
+.cw-art {{
+  position: relative; z-index: -1; height: 360px; width: 100vw; left: 50%; transform: translateX(-50%);
+  margin-top: -90px; pointer-events: none;
 }}
-button[data-testid="stBaseButton-primary"] p, button[kind="primary"] p {{ color: #0A0A0A !important; }}
-[class*="st-key-plug_"] button p::after {{ content: "  \\2192"; }}
-/* secondary buttons: outlined */
-button[data-testid="stBaseButton-secondary"] {{
-  background: transparent !important; border: 1px solid {BORDER} !important;
+.cw-art img {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
+.cw-end {{
+  position: absolute; right: max(1rem, calc(50vw - 580px)); text-align: right; line-height: 1.05;
+  text-shadow: 0 0 10px {FIELD}, 0 0 4px {FIELD};
 }}
-button[data-testid="stBaseButton-secondary"]:hover {{ border-color: {MUTED} !important; }}
-/* tabs: larger, spaced out, blue for the open one */
-[role="tablist"] {{
-  gap: 24px !important; border-bottom: 1px solid {BORDER}; overflow-x: auto; scrollbar-width: none;
+.cw-end b {{ display: block; font-size: 2.6rem; letter-spacing: -0.04em; color: {ON_FIELD}; }}
+.cw-end span {{ font-size: 0.88rem; color: {ON_FIELD_SOFT}; }}
+.cw-note {{ font-size: 0.88rem; color: {ON_FIELD_SOFT}; }}
+
+/* white sections */
+[class*="st-key-sec_"] {{ padding: 5rem 0; }}
+[class*="st-key-sec_"] h2 {{ font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.02; padding: 0 0 0.6rem; }}
+.cw-read {{ font-size: 1.15rem; line-height: 1.55; color: {MUTED}; max-width: 38em; }}
+.st-key-panel {{ background: {PANEL}; border-radius: 24px; padding: 1.5rem; margin-top: 1rem; }}
+.st-key-panel_controls, .st-key-panel_chart {{ background: #FFFFFF; border-radius: 16px; padding: 1.4rem; }}
+.cw-hold {{ display: grid; grid-template-columns: 8.6rem 1fr 2.6rem; align-items: center; padding: 6px 0; }}
+.cw-hold i {{ display: block; height: 8px; border-radius: 8px; background: {GREEN}; }}
+.cw-hold b {{ text-align: right; }}
+.cw-hold.off {{ color: #7A857F; }}
+.cw-figs {{ margin: 0.5rem 0; display: flex; flex-wrap: wrap; gap: 0.6rem 2.2rem; }}
+.cw-figs span {{ display: block; font-size: 0.88rem; color: {MUTED}; }}
+.cw-figs b {{ font-size: 2rem; line-height: 1.1; letter-spacing: -0.04em; }}
+.st-key-pdf_page img {{ border-radius: 6px; box-shadow: 0 12px 40px rgba(12, 59, 44, 0.18); }}
+.st-key-pdf_page {{ background: {PANEL}; border-radius: 24px; padding: clamp(1rem, 4vw, 3rem); }}
+.cw-names {{ font-size: 1.6rem !important; font-weight: 600; letter-spacing: -0.03em; color: {GREEN}; }}
+.st-key-sec_team {{ padding-top: 0; }}
+.st-key-sec_steps h3 {{ padding: 0.6rem 0 0.4rem; }}
+.cw-step b.n {{ display: block; margin-top: 1rem; font-size: 3.4rem; line-height: 1;
+  letter-spacing: -0.05em; color: {GREEN};
 }}
-[data-testid="stTab"] {{ padding: 12px 2px 14px !important; flex: none; }}
-[data-testid="stTab"] p {{ font-size: 1.1rem !important; font-weight: 500; color: #D4D4D4 !important; }}
-[data-testid="stTab"] p {{ color: {MUTED} !important; }}
-[data-testid="stTab"]:hover p, [data-testid="stTab"][aria-selected="true"] p {{ color: {TEXT} !important; }}
-[data-testid="stTab"][aria-selected="true"] p {{ font-weight: 600; }}
-[data-testid="stTab"] .react-aria-SelectionIndicator {{
-  background-color: {BLUE} !important; height: 2px !important;
+
+/* request section: the form on evergreen */
+.st-key-sec_request {{ padding-bottom: 2rem; }}
+.st-key-sec_request h2, .st-key-sec_request label p,
+.st-key-sec_request [data-testid="stMarkdownContainer"] p,
+.st-key-sec_request a {{ color: {ON_FIELD} !important; }}
+.st-key-sec_request [data-testid="stCaptionContainer"] p,
+.st-key-sec_request [data-testid="stCaptionContainer"] span {{ color: {ON_FIELD_SOFT} !important; }}
+.st-key-sec_request button[kind$="ormSubmit"] p {{ color: {FIELD} !important; font-weight: 600; }}
+.st-key-sec_request [data-testid="stAlert"] {{ background: #FFFFFF; border-radius: 12px; }}
+.st-key-sec_request [data-testid="stAlert"] p {{ color: {TEXT} !important; }}
+.st-key-sec_request [data-testid="stForm"] :is(input, textarea, [data-testid="stSelectbox"] > div > div) {{
+  background-color: #FFFFFF; color: {TEXT}; border-radius: 12px;
 }}
+.st-key-footer {{ border-top: 1px solid rgba(213, 229, 219, 0.3); padding-top: 1.4rem; margin-top: 3rem; }}
+
 @media (max-width: 640px) {{
-  [role="tablist"] {{ gap: 20px !important; }}
-  [data-testid="stTab"] p {{ font-size: 1.02rem !important; }}
+  /* phones: words and buttons first, then the drawing */
+  .st-key-hero {{ padding-bottom: 1.5rem; }}
+  .st-key-hero > :has(.st-key-hero_text), .st-key-hero > .st-key-hero_text {{ order: 1; }}
+  .st-key-hero > :has(.cw-art) {{ order: 2; }}
+  .st-key-hero > :has(.cw-note) {{ order: 3; }}
+  .cw-hero {{ font-size: 3.2rem !important; padding: 1.2rem 0 1rem !important; }}
+  .st-key-hero_text {{ padding-top: 1.3rem; }}
+  .cw-lede {{ font-size: 1.05rem; }}
+  .cw-art {{ margin-top: 0; height: 330px; }}
+  .cw-end b {{ font-size: 1.8rem; }}
+  .cw-end span {{ font-size: 0.8rem; }}
+  [class*="st-key-sec_"] {{ padding: 3.2rem 0; }}
+  .st-key-panel {{ padding: 0.7rem; }}
+  .st-key-panel_controls, .st-key-panel_chart {{ padding: 1rem; }}
 }}
-/* expander headers: readable, a little larger */
-[data-testid="stExpander"] summary p {{ font-size: 1.05rem; font-weight: 600; }}
-/* metric tiles */
-[data-testid="stMetric"] {{
-  background: {CARD}; border: 1px solid {BORDER}; border-radius: 10px; padding: 12px 16px;
-}}
-/* hide the heading anchor links on cards */
-[class*="st-key-card"] [data-testid="stHeaderActionElements"], h5 [data-testid="stHeaderActionElements"] {{
-  display: none;
-}}
-/* chips with a green dot */
-.cw-chips {{ display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 4px 0 8px; }}
-.cw-chip {{ display: inline-flex; align-items: center; gap: 8px; color: #E5E5E5; font-size: 0.95rem; }}
-.cw-chip::before {{
-  content: ""; width: 14px; height: 14px; border-radius: 9999px; background: {GREEN}; flex: none;
-}}
-.cw-hero {{ font-size: 2.6rem !important; line-height: 1.15 !important; margin: 0.4rem 0 0.6rem !important; }}
-@media (max-width: 640px) {{
-  .cw-hero {{ font-size: 1.9rem !important; }}
-  .st-key-cardg_hero h4 {{ font-size: 1.05rem; }}
-}}
-.cw-or {{ text-align: center; color: {MUTED}; font-weight: 600; font-size: 1.1rem; padding: 8px 0; }}
-/* privacy cards: colour only on the edge and the tick / cross marks */
-.st-key-card_never {{ border-top: 2px solid {RED} !important; }}
-.st-key-card_never p > span[role="img"], .st-key-card_never h4 span[role="img"] {{ color: {RED} !important; }}
-.st-key-card_kept {{ border-top: 2px solid {GREEN} !important; }}
-.st-key-card_kept p > span[role="img"], .st-key-card_kept h4 span[role="img"] {{ color: {GREEN} !important; }}
+@media (prefers-reduced-motion: reduce) {{ * {{ transition: none !important; }} }}
+
 /* report tables: metric names link to their meaning; A and B columns have their own tint */
 .cw-table-wrap {{ overflow-x: auto; margin: 0 0 1rem; }}
 .cw-table {{ width: 100%; border-collapse: collapse; font-size: 0.92rem; }}
 .cw-table th, .cw-table td {{
-  padding: 7px 12px; border-bottom: 1px solid {BORDER}; text-align: left; white-space: nowrap;
+  padding: 7px 12px; border-bottom: 1px solid {RULE}; text-align: left; white-space: nowrap;
 }}
 .cw-table th {{ color: {MUTED}; font-weight: 600; }}
 .cw-table td {{ color: {TEXT}; }}
-.cw-col-a {{ background: rgba(16,185,129,0.06); }}
-.cw-col-b {{ background: rgba(37,99,235,0.09); }}
+.cw-col-a {{ background: rgba(15,123,87,0.07); }}
+.cw-col-b {{ background: rgba(59,99,209,0.07); }}
 th.cw-col-a {{ box-shadow: inset 0 2px 0 {GREEN}; }}
-th.cw-col-b {{ box-shadow: inset 0 2px 0 {BLUE_CHART}; }}
-td.cw-better {{ font-weight: 700; background: rgba(37,99,235,0.24); }}
+th.cw-col-b {{ box-shadow: inset 0 2px 0 {BLUE}; }}
+td.cw-better {{ font-weight: 700; background: rgba(59,99,209,0.18); }}
 .cw-mark {{ display: inline-block; width: 9px; height: 9px; margin-right: 7px; vertical-align: 1px; }}
 .cw-mark-a {{ background: {GREEN}; border-radius: 9999px; }}
-.cw-mark-b {{ background: {BLUE_CHART}; border-radius: 2px; }}
+.cw-mark-b {{ background: {BLUE}; border-radius: 2px; }}
 a.cw-metric {{
   color: {TEXT} !important; text-decoration: underline dotted {MUTED} !important; text-underline-offset: 3px;
 }}
 a.cw-metric:hover {{ text-decoration-color: {TEXT} !important; }}
 .cw-gloss li {{ scroll-margin-top: 80px; margin-bottom: 4px; }}
-.cw-gloss li:target {{ background: rgba(37,99,235,0.18); border-radius: 6px; }}
+.cw-gloss li:target {{ background: rgba(59,99,209,0.14); border-radius: 6px; }}
 .cw-glance-row {{ line-height: 1.9; }}
-.cw-accent {{ color: {GREEN}; }}
-.cw-brand {{ font-weight: 700; font-size: 1.35rem; letter-spacing: -0.02em; }}
-.cw-brand::before {{
-  content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 9999px;
-  background: {GREEN}; margin-right: 8px; vertical-align: middle;
-}}
 </style>
 """
 
 
-def chips(labels: list[str]) -> str:
-    """HTML for a row of benefit labels, each with a green dot."""
-    items = "".join(f'<span class="cw-chip">{html.escape(label)}</span>' for label in labels)
-    return f'<div class="cw-chips">{items}</div>'
-
-
-def accent(text: str) -> str:
-    return f'<span class="cw-accent">{html.escape(text)}</span>'
+def paragraph(text: str, css_class: str, tag: str = "p") -> str:
+    return f'<{tag} class="{css_class}">{html.escape(text)}</{tag}>'
 
 
 BRAND = '<div class="cw-brand">Conifer</div>'
+
+EMPTY_ART = '<div class="cw-art"></div>'  # holds the drawing's place until prices are read
+
+
+def holdings(names: list[str], n: int) -> str:
+    """The slider's holdings: the first n in equal parts, the rest greyed out."""
+    rows = []
+    for k, name in enumerate(names):
+        share = 1 / n if k < n else 0
+        rows.append(
+            f'<div class="cw-hold{"" if share else " off"}"><span>{html.escape(name)}</span>'
+            f'<span><i style="width:{share:.0%}"></i></span><b>{f"{share:.0%}" if share else "–"}</b></div>'
+        )
+    return "".join(rows)
+
+
+def figures(items: list[tuple[str, str]]) -> str:
+    cells = "".join(f"<div><span>{html.escape(k)}</span><b>{html.escape(v)}</b></div>" for k, v in items)
+    return f'<div class="cw-figs">{cells}</div>'
+
+
+def step(n: int, title: str, text: str) -> str:
+    return (
+        f'<div class="cw-step"><b class="n">{n}</b><h3>{html.escape(title)}</h3>'
+        f'<p class="cw-read">{html.escape(text)}</p></div>'
+    )

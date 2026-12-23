@@ -21,13 +21,17 @@ from conifer_harness.analysis import TABLE_HORIZONS, Report  # noqa: E402
 TRADING_DAYS_PER_MONTH = 21
 # Conifer brand: green for the current (or single) portfolio, blue for the model. Distinct in
 # lightness as well as hue, so they stay apart for colour-blind readers.
-COLORS = ["#10B981", "#2563EB"]
+COLORS = ["#10B981", "#2563EB"]  # the PDF
+COLORS_UI = ["#0F7B57", "#3B63D1"]  # the screen: deeper, to read on white
 PIE = [  # brand greens and blues first, then supporting hues
     "#10B981", "#2563EB", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4",
     "#84CC16", "#6366F1", "#F472B6", "#A3A3A3", "#34D399", "#60A5FA",
 ]  # fmt: skip
 VOL_BANDS_UI = [(0, 15, "#10B981", "Low"), (15, 25, "#F59E0B", "Moderate"), (25, 50, "#EF4444", "High")]
 VOL_BANDS = [(0, 15, "#C8E6C9", "Low"), (15, 25, "#FFF59D", "Moderate"), (25, 50, "#FFCDD2", "High")]
+# 6 and 12 months: light and dark green
+SHADES = ["#6EE7B7", "#059669"]  # the PDF
+SHADES_UI = ["#7DBFA3", "#0F7B57"]  # the screen
 BAR_ROWS = ["Bottom 10%", "Median", "Top 10%", "Mean"]
 
 
@@ -112,7 +116,7 @@ def vol_gauge_ui(report: Report) -> go.Figure:
                 domain={"x": [i / n + 0.03, (i + 1) / n - 0.03], "y": [0, 1]},
                 gauge={
                     "axis": {"range": [0, 50]},
-                    "bar": {"color": COLORS[i]},
+                    "bar": {"color": COLORS_UI[i]},
                     "steps": [{"range": [lo, hi], "color": _rgba(c, 0.35)} for lo, hi, c, _ in VOL_BANDS_UI],
                 },
             )
@@ -191,8 +195,7 @@ def correlation_key(corr: pd.DataFrame, names: dict[str, str]) -> list[str]:
 
 
 # -- future returns -------------------------------------------------------------------------------
-MARKS_UI = (("Bottom 10%", "#F59E0B"), ("Median", "#FAFAFA"), ("Top 10%", "#93C5FD"))
-MARKS_PNG = (("Bottom 10%", "#B45309"), ("Median", "#111111"), ("Top 10%", "#1D4ED8"))
+MARKS = (("Bottom 10%", "#B45309"), ("Median", "#111111"), ("Top 10%", "#1D4ED8"))
 
 
 def _fan_range(report: Report) -> list[float]:
@@ -217,7 +220,7 @@ def _panel_title(report: Report, i: int, what: str) -> str:
 def fan_ui(report: Report, i: int = 0) -> go.Figure:
     """The fan of possible paths for one portfolio (index i). In a comparison every panel uses the
     same y-axis range, so the two can be shown side by side."""
-    a, c = report.portfolios[i], COLORS[i]
+    a, c = report.portfolios[i], COLORS_UI[i]
     f = a.fan
     x = _fan_x(f)
     fig = go.Figure()
@@ -284,7 +287,7 @@ PATTERN_B_UI = {"shape": "/", "size": 7, "solidity": 0.25}
 def histogram_ui(report: Report, i: int = 0) -> go.Figure:
     """Smooth spread of final returns for one portfolio, with bottom 10% / median / top 10% marked.
     Shared axes across a comparison's panels."""
-    a, c = report.portfolios[i], COLORS[i]
+    a, c = report.portfolios[i], COLORS_UI[i]
     grid, dens = _density_grid(report)
     fill = {"fillcolor": _rgba(c, 0.35)}
     if i == 1:
@@ -296,12 +299,12 @@ def histogram_ui(report: Report, i: int = 0) -> go.Figure:
         )
     )  # fmt: skip
     h = a.horizons[report.horizon_months]
-    for k, (label, color) in enumerate(MARKS_UI):
+    for k, (label, color) in enumerate(MARKS):
         x = h[label] * 100
         fig.add_vline(x=x, line_dash="dash", line_color=color)
         fig.add_annotation(  # staggered so the three labels never overlap
             x=x, y=1.0 - 0.09 * k, yref="paper", text=f"{label}: {h[label]:+.1%}",
-            showarrow=False, xanchor="left", xshift=4, font={"color": color}, bgcolor="rgba(10,10,10,0.85)",
+            showarrow=False, xanchor="left", xshift=4, font={"color": color}, bgcolor="rgba(255,255,255,0.9)",
         )  # fmt: skip
     fig.update_layout(
         title=_panel_title(report, i, f"spread of {report.horizon_months}-month returns"),
@@ -347,7 +350,7 @@ def histogram_png(report: Report) -> bytes:
         ax.fill_between(grid, dens[i], color=c, alpha=0.3, lw=0, hatch="///" if i == 1 else None)
         ax.plot(grid, dens[i], color=c, lw=1.8)
         h = a.horizons[report.horizon_months]
-        for label, color in MARKS_PNG:
+        for label, color in MARKS:
             ax.axvline(h[label] * 100, color=color, ls="--", lw=1.1, label=f"{label}: {h[label]:+.1%}")
         ax.set_xlabel("Return (%)", fontsize=8)
         ax.tick_params(labelsize=7)
@@ -362,14 +365,13 @@ def histogram_png(report: Report) -> bytes:
     return _png(fig)
 
 
-def _bar_series(report: Report) -> list[tuple[str, list[float], str]]:
+def _bar_series(report: Report, colors: list[str], shades: list[str]) -> list[tuple[str, list[float], str]]:
     if report.is_comparison:
         m = report.horizon_months
         return [
-            (a.label, [a.horizons[m][r] * 100 for r in BAR_ROWS], COLORS[i])
+            (a.label, [a.horizons[m][r] * 100 for r in BAR_ROWS], colors[i])
             for i, a in enumerate(report.portfolios)
         ]
-    shades = ["#6EE7B7", "#059669"]  # 6 and 12 months: light and dark green
     a = report.current
     months = [m for m in TABLE_HORIZONS if m in a.horizons]
     return [
@@ -387,7 +389,7 @@ def _bars_title(report: Report) -> str:
 def _bar_pattern(report: Report, k: int) -> dict | None:
     if not (report.is_comparison and k == 1):
         return None
-    return {**PATTERN_B_UI, "fillmode": "overlay", "fgcolor": "rgba(10,10,10,0.55)", "solidity": 0.3}
+    return {**PATTERN_B_UI, "fillmode": "overlay", "fgcolor": "rgba(255,255,255,0.6)", "solidity": 0.3}
 
 
 def bars_ui(report: Report) -> go.Figure:
@@ -397,7 +399,7 @@ def bars_ui(report: Report) -> go.Figure:
                 name=n, x=BAR_ROWS, y=v, marker_color=c,
                 marker_pattern=_bar_pattern(report, k),
             )
-            for k, (n, v, c) in enumerate(_bar_series(report))
+            for k, (n, v, c) in enumerate(_bar_series(report, COLORS_UI, SHADES_UI))
         ]
     )  # fmt: skip
     fig.update_layout(
@@ -411,7 +413,7 @@ def bars_ui(report: Report) -> go.Figure:
 
 
 def bars_png(report: Report) -> bytes:
-    series = _bar_series(report)
+    series = _bar_series(report, COLORS, SHADES)
     fig, ax = plt.subplots(figsize=(7.0, 2.8))
     width = 0.8 / len(series)
     x = np.arange(len(BAR_ROWS))

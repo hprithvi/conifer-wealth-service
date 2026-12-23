@@ -1,14 +1,15 @@
 """Conifer test harness (Streamlit). Run from the repo root:  streamlit run harness/app.py
 
-Advisers log in with an emailed code, keep clients by nickname, read a client's CAS into a saved
-portfolio, build model portfolios, analyse any portfolio on its own or against a model, and
-download the report as a PDF.
+Visitors see a public landing page, in a version for advisers or distributors, where they can
+request access (conifer_harness/interest.py counts visits by campaign). Invited advisers log in with
+an emailed code, keep clients by nickname, read a client's CAS into a saved portfolio, build model
+portfolios, analyse any portfolio on its own or against a model, and download the report as a PDF.
 """
 
 from __future__ import annotations
 
 import html
-import re
+import logging
 import sys
 import time
 from pathlib import Path
@@ -32,7 +33,7 @@ except ModuleNotFoundError:
 from datetime import date  # noqa: E402
 
 from conifer_harness import charts, idle, landing, services, tables, theme  # noqa: E402
-from conifer_harness.landing_charts import together_illustration  # noqa: E402
+from conifer_harness.landing_charts import hero_art, page_image, spread_chart  # noqa: E402
 
 CAS_IMAGE_DIR = Path(__file__).parent / "static" / "cas"
 from conifer_harness.analysis import (  # noqa: E402
@@ -41,11 +42,23 @@ from conifer_harness.analysis import (  # noqa: E402
     TABLE_HORIZONS,
     AnalysisError,
     Report,
+    analyse,
     analyse_portfolio,
     compare_portfolios,
 )
 from conifer_harness.cas_flow import read_statements, summarise, values_by_isin  # noqa: E402
 from conifer_harness.classify import asset_type, split_by_type  # noqa: E402
+from conifer_harness.interest import (  # noqa: E402
+    CLICKED,
+    NOTE_MAX,
+    ROLES,
+    SAMPLE,
+    SENT,
+    VIEWED,
+    InterestError,
+    LinkTags,
+    read_tags,
+)
 from conifer_harness.measures import (  # noqa: E402
     OTHER,
     VOLATILITY,
@@ -73,7 +86,9 @@ def log_out(message: str | None = None) -> None:
     if session:
         services.auth().sign_out(session)
     for key in list(SS.keys()):
-        del SS[key]
+        if key != "counted":  # logging out isn't a new visit
+            del SS[key]
+    SS["view"] = "login"
     if message:
         SS["flash"] = message
 
@@ -155,8 +170,6 @@ def login_box() -> None:
             for k in ("code_sent_at", "code_email", "login_code", "login_note"):
                 SS.pop(k, None)
             SS["session"], SS["last_active"] = session, services.now()
-            if SS.get("after_login"):
-                SS["page"] = SS.pop("after_login")
             st.rerun()
 
 
@@ -197,147 +210,250 @@ def price_dates(day: str) -> tuple[str, str] | None:
         return None
 
 
-def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+def show_view(view: str) -> None:
+    SS["view"] = view
 
 
-def _cards(items, columns: int) -> None:
-    """Icon cards: items are (icon, title, line)."""
-    for start in range(0, len(items), columns):
-        cols = st.columns(columns)
-        for n, (col, (icon, title, line)) in enumerate(
-            zip(cols, items[start : start + columns], strict=False)
+def login_page() -> None:
+    with st.container(key="landing"):
+        st.markdown(theme.BRAND, unsafe_allow_html=True)
+        left, _ = st.columns([2, 3])
+        with left:
+            login_box()
+            st.button(
+                "Back to the home page", key="back", type="tertiary", on_click=show_view, args=("home",)
+            )
+
+
+def count(event: str, tags: LinkTags) -> None:
+    """Record a landing-page event, at most once per visit. Never gets in the visitor's way."""
+    done = SS.setdefault("counted", [])
+    if event in done:
+        return
+    done.append(event)
+    try:
+        services.interest().record(event, tags)
+    except Exception:  # noqa: BLE001  (the page must work even if nothing can be recorded)
+        logging.getLogger(__name__).warning("landing event not recorded", exc_info=True)
+
+
+def request_form(tags: LinkTags, where: str) -> None:
+    box = st.empty()
+    if SS.get("requested"):
+        box.success(landing.REQUEST_DONE)
+        return
+    with box.container():
+        st.write(landing.REQUEST_INTRO)
+        with st.form(f"request_form_{where}", border=False):
+            email = st.text_input("Work email", key=f"request_email_{where}", placeholder="you@example.com")
+            role = st.selectbox(
+                "What describes you best?",
+                list(ROLES),
+                index=list(ROLES).index(tags.audience),
+                format_func=ROLES.get,
+                key=f"request_role_{where}",
+            )
+            note = st.text_area(
+                "Anything you'd like us to know? (optional)", max_chars=NOTE_MAX, key=f"request_note_{where}"
+            )
+            st.caption(landing.REQUEST_STORED)
+            sent = st.form_submit_button("Send request", type="primary", key=f"request_send_{where}")
+        if not sent:
+            return
+        try:
+            services.interest().request_access(email, role, note, tags)
+        except InterestError as exc:
+            st.error(str(exc))
+            return
+    SS["requested"] = True
+    count(SENT, tags)
+    box.success(landing.REQUEST_DONE)
+
+
+@st.dialog(landing.REQUEST_TITLE)
+def request_dialog(tags: LinkTags) -> None:
+    request_form(tags, "dialog")
+
+
+@st.dialog("Sample report", width="large")
+def sample_dialog() -> None:
+    data = sample_report(date.today().isoformat())
+    if data is None:
+        st.warning("The sample report couldn't be built right now; prices couldn't be read.")
+        return
+    st.caption(
+        f"{landing.SAMPLE_NOTE} Each has three mutual funds, an ETF and a stock, analysed on real prices "
+        "with the same code as your own reports."
+    )
+    show_report(data, key="sample")
+
+
+@st.cache_resource(ttl=24 * 3600, show_spinner=False)
+def _spread_report(day: str) -> Report:
+    """1 to 5 of the slider's holdings in equal parts, all on the same days and seed."""
+    isins = [isin for isin, _ in landing.SPREAD_HOLDINGS]
+    steps = [(str(n), {i: 1 / n for i in isins[:n]}) for n in range(1, len(isins) + 1)]
+    return analyse(steps, services.prices(), seed=landing.SAMPLE_SEED, risk_free=services.risk_free().rate)
+
+
+def spread_report(day: str) -> Report | None:
+    try:
+        report = _spread_report(day)
+    except Exception:  # noqa: BLE001  (the landing page must load even if prices can't be read)
+        return None
+    # A step with a holding left out would be mislabelled, so then the section isn't shown at all.
+    return None if any(a.excluded for a in report.portfolios) else report
+
+
+@st.fragment
+def spread_panel(report: Report) -> None:
+    """Only this panel reruns when the slider moves, so it answers quickly."""
+    names = [name for _, name in landing.SPREAD_HOLDINGS]
+    with st.container(key="panel"):
+        controls, chart = st.columns([4, 7])
+        with controls.container(key="panel_controls"):
+            n = st.select_slider(
+                "How many holdings?", options=range(1, len(names) + 1), value=len(names), key="spread_n"
+            )
+            st.markdown(theme.holdings(names, n), unsafe_allow_html=True)
+            d = report.portfolios[n - 1].diversification
+            scores = [(k.capitalize(), f"{d[k]:.0f}") for k in ("spread", "independence", "offset")]
+            st.markdown(theme.figures(scores), unsafe_allow_html=True)
+            st.caption("Scores from 0 to 100. Higher means better diversified.")
+        with chart.container(key="panel_chart"):
+            ends = report.portfolios[n - 1].horizons[report.horizon_months]
+            figures = [(label, f"{ends[label]:+.0%}") for label in ("Bottom 10%", "Median", "Top 10%")]
+            st.markdown(theme.figures(figures), unsafe_allow_html=True)
+            st.plotly_chart(
+                spread_chart(report, n), use_container_width=True, key="spread_chart",
+                config={"displayModeBar": False},
+            )  # fmt: skip
+            st.caption(
+                ("Shaded: 8 in 10 simulated outcomes. " if n == 1 else
+                 "Shaded: 8 in 10 simulated outcomes. Dashed: the same for the bank stock alone. ")
+                + "Equal parts of real funds and stocks, shown by kind. Not a forecast or a recommendation."
+            )  # fmt: skip
+
+
+def privacy_details() -> None:
+    with st.expander("Exactly what is and isn't stored"):
+        st.markdown(landing.PRIVACY_SUMMARY)
+        for title, items in (
+            ("What Conifer stores", landing.PRIVACY_STORED),
+            ("What Conifer never stores", landing.PRIVACY_NOT_STORED),
+            ("This page and access requests", landing.PRIVACY_REQUESTS),
+            ("Also", landing.PRIVACY_OTHER),
         ):
-            accent = "cardg" if (start + n) % 2 == 0 else "cardb"  # alternate green and blue edges
-            with col.container(border=True, key=f"{accent}_{_slug(title)}"):
-                st.markdown(f"##### {icon} {title}")
-                st.caption(line)
+            st.markdown(f"**{title}**")
+            st.markdown("\n".join(f"- {x}" for x in items))
 
 
 def landing_page() -> None:
-    st.markdown(theme.BRAND, unsafe_allow_html=True)
-    st.markdown(
-        f"<h1 class='cw-hero'>See your whole portfolio in one report: funds, ETFs and stocks "
-        f"{theme.accent('together')}.</h1>",
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        f"<p style='color:{theme.MUTED};font-size:1.1rem'>{landing.TAGLINE}</p>", unsafe_allow_html=True
-    )
-    with st.container(border=True, key="cardg_hero"):
-        parts = " &nbsp;**+**&nbsp; ".join(f"{icon} **{label}**" for icon, label in landing.HERO_TILES)
-        st.markdown(f"#### {parts} &nbsp;**→**&nbsp; :material/join: **One portfolio**")
-    st.markdown(theme.chips(landing.CHIPS), unsafe_allow_html=True)
-    if st.button("Check my portfolio", key="plug_hero", type="primary"):
-        SS["after_login"] = "Read a CAS"
-        SS["flash"] = "Log in to check your portfolio."
+    """One scroll. Everything that needs prices is filled in last, so the words and the buttons show
+    at once even when the app has just woken up."""
+    tags = read_tags(st.query_params)
+    count(VIEWED, tags)
 
-    with st.container():
-        cols = st.columns(2)
-        for n, (col, (icon, title, text, page, button)) in enumerate(zip(cols, landing.PLUGS, strict=True)):
-            with col.container(border=True, key=f"{'cardg' if n == 0 else 'cardb'}_plug_{_slug(page)}"):
-                st.subheader(f"{icon} {title}")
-                st.write(text)
-                if st.button(button, key=f"plug_{page}", type="primary"):
-                    SS["after_login"] = page
-                    SS["flash"] = f"Log in to continue: {title.lower()}."
-    with st.container(border=True, key="card_login"):
-        login_box()
-
-    today = date.today().isoformat()
-    why, what, sample, privacy, cas, contact = st.tabs(
-        ["Why it matters", "What it does", "Sample report", "Data privacy", "How to get a CAS", "Contact us"]
-    )
-    with why:
-        left, right = st.columns([2, 3])
-        left.markdown(landing.WHY_SHORT)
-        right.plotly_chart(
-            together_illustration(),
-            use_container_width=True,
-            key="why_chart",
-            config={"displayModeBar": False},
-        )
-        st.markdown("##### Conifer scores every portfolio on")
-        _cards(landing.SCORES, 3)
-    with what:
-        st.markdown("##### How it works: start with either one")
-        left, mid, right = st.columns([10, 1, 10], vertical_alignment="center")
-        for col, (n, (icon, title, steps)) in zip((left, right), enumerate(landing.PATHS), strict=True):
-            with col.container(border=True, key=f"{'cardg' if n == 0 else 'cardb'}_path_{n}"):
-                st.markdown(f"##### {icon} {title}")
-                st.caption("Starts from a client's CAS" if n == 0 else "No CAS needed")
-                for k, (step_icon, label) in enumerate(steps, 1):
-                    st.markdown(f"**{k}** &nbsp;{step_icon}&nbsp; {label}")
-        mid.markdown("<div class='cw-or'>or</div>", unsafe_allow_html=True)
-        st.markdown("##### What you get")
-        _cards(landing.FEATURES, 3)
-    with sample:
-        st.warning(f":material/casino: **{landing.SAMPLE_NOTE}**")
-        st.caption(
-            "Each has three mutual funds, an ETF and a stock, picked at random with random weights, "
-            "then analysed on real prices with exactly the same code as your own reports: a full "
-            "report for each, compared side by side."
-        )
-        data = sample_report(today)
-        if data is None:
-            st.warning("The sample report couldn't be built right now; prices couldn't be read.")
-        else:
-            show_report(data, key="sample")
-    with privacy:
-        st.success(
-            ":material/lock: **No names, no PAN, no statements.** "
-            "Only which funds and stocks, and their % weights."
-        )
-        kept, never = st.columns(2)
-        with kept.container(border=True, key="card_kept"):
-            st.markdown("#### :material/check_circle: Stored")
-            for x in landing.PRIVACY_KEPT_SHORT:
-                st.markdown(f":material/check: &nbsp;{x}")
-        with never.container(border=True, key="card_never"):
-            st.markdown("#### :material/block: Never stored")
-            for x in landing.PRIVACY_NEVER_SHORT:
-                st.markdown(f":material/close: &nbsp;{x}")
-        with st.expander("The details"):
-            st.markdown(landing.PRIVACY_SUMMARY)
-            st.markdown("**What Conifer stores**")
-            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_STORED))
-            st.markdown("**What Conifer never stores**")
-            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_NOT_STORED))
-            st.markdown("**Also**")
-            st.markdown("\n".join(f"- {x}" for x in landing.PRIVACY_OTHER))
-    with cas:
-        _cards(landing.CAS_FLOW, 3)
-        with st.expander("Which statement covers what"):
-            st.markdown(landing.CAS_COVERAGE)
-        for n, (title, (url, steps)) in enumerate(landing.CAS_STEPS.items()):
-            images = landing.CAS_IMAGES.get(title)
-            with st.expander(title, expanded=n == 0):
-                if images:
-                    done = 0
-                    for name, caption, upto in images:
-                        text_col, img_col = st.columns([2, 3])
-                        with text_col:
-                            for k in range(done, upto):
-                                st.markdown(f"**{k + 1}.** {steps[k]}")
-                        img_col.image(str(CAS_IMAGE_DIR / name), caption=caption)
-                        done = upto
-                    for k in range(done, len(steps)):
-                        st.markdown(f"**{k + 1}.** {steps[k]}")
-                else:
-                    st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
-                st.markdown(f"[Open the official page]({url})")
-    with contact:
-        with st.container(border=True, key="card_contact"):
-            st.markdown("#### :material/mail: Questions, feedback or a demo for your team?")
-            st.link_button(
-                f"Email {landing.CONTACT_EMAIL}", f"mailto:{landing.CONTACT_EMAIL}", type="primary"
+    with st.container(key="landing"):
+        with st.container(key="hero"):
+            with st.container(
+                key="masthead",
+                horizontal=True,
+                horizontal_alignment="distribute",
+                vertical_alignment="center",
+            ):
+                st.markdown(theme.BRAND, unsafe_allow_html=True, width="content")
+                st.button(
+                    "Already invited? Log in",
+                    key="open_login",
+                    type="tertiary",
+                    on_click=show_view,
+                    args=("login",),
+                )
+            st.markdown(theme.paragraph(landing.HEADLINE, "cw-hero", "h1"), unsafe_allow_html=True)
+            art = st.empty()
+            art.html(theme.EMPTY_ART)
+            with st.container(key="hero_text"):
+                st.markdown(theme.paragraph(landing.LEDES[tags.audience], "cw-lede"), unsafe_allow_html=True)
+                with st.container(horizontal=True, key="hero_buttons"):
+                    if st.button(landing.REQUEST_TITLE, key="request_hero", type="primary"):
+                        count(CLICKED, tags)
+                        request_dialog(tags)
+                    if st.button("See a sample report", key="sample_hero"):
+                        count(SAMPLE, tags)
+                        sample_dialog()
+            note = st.empty()
+            note.markdown(
+                theme.paragraph("Analysis only, not investment advice.", "cw-note"), unsafe_allow_html=True
             )
 
-    st.divider()
-    dates = price_dates(today)
-    for icon, line in landing.footer_rows(services.risk_free().describe(), *(dates or (None, None))):
-        st.caption(f"{icon} {line}")
-    st.caption(f":material/mail: [{landing.CONTACT_EMAIL}](mailto:{landing.CONTACT_EMAIL}) · {DISCLAIMER}")
+        spread = st.empty()
+        with st.container(key="sec_pdf"):
+            page, words = st.columns([6, 5], gap="large", vertical_alignment="center")
+            pdf_page = page.empty()
+            with words:
+                st.header(landing.PDF_TITLE, anchor=False)
+                for title, text in landing.PDF_POINTS:
+                    st.markdown(f"#### {title}")
+                    st.markdown(theme.paragraph(text, "cw-read"), unsafe_allow_html=True)
+                if st.button("Open the full sample report", key="sample_pdf"):
+                    count(SAMPLE, tags)
+                    sample_dialog()
+        with st.container(key="sec_steps"):
+            st.header(landing.STEPS_TITLE, anchor=False)
+            for n, (col, (title, text)) in enumerate(
+                zip(st.columns(3, gap="large"), landing.STEPS, strict=True), 1
+            ):
+                col.markdown(theme.step(n, title, text), unsafe_allow_html=True)
+        with st.container(key="sec_privacy"):
+            st.header(landing.PRIVACY_TITLE, anchor=False)
+            st.markdown(theme.paragraph(landing.PRIVACY_TEXT, "cw-read"), unsafe_allow_html=True)
+            privacy_details()
+        with st.container(key="sec_team"):
+            st.header(landing.TEAM_TITLE, anchor=False)
+            st.markdown(theme.paragraph(landing.TEAM_NAMES, "cw-names"), unsafe_allow_html=True)
+            st.markdown(theme.paragraph(landing.TEAM_TEXT, "cw-read"), unsafe_allow_html=True)
+        with st.container(key="sec_request"):
+            left, right = st.columns(2, gap="large")
+            left.header(landing.REQUEST_HEADING, anchor=False)
+            left.write(f"Prefer email? Write to [{landing.CONTACT_EMAIL}](mailto:{landing.CONTACT_EMAIL}).")
+            with right:
+                request_form(tags, "page")
+            with st.container(key="footer"):
+                footer = st.empty()
+
+        today = date.today().isoformat()
+        data = sample_report(today)
+        if data is not None:
+            r: Report = data["report"]
+            art.html(hero_art(r))
+            note.markdown(
+                theme.paragraph(
+                    f"{r.portfolios[0].simulation['simulations']:,} simulated years for a sample portfolio, "
+                    "from real price history. Analysis only, not a forecast or investment advice.",
+                    "cw-note",
+                ),
+                unsafe_allow_html=True,
+            )
+            with pdf_page.container(key="pdf_page"):
+                st.image(_first_page(today), use_container_width=True)
+                st.caption("Page 1 of the sample report. Both portfolios are randomly generated.")
+        steps = spread_report(today)
+        if steps is not None:
+            with spread.container(key="sec_spread"):
+                st.header(landing.SPREAD_TITLE, anchor=False)
+                st.markdown(theme.paragraph(landing.SPREAD_TEXT, "cw-read"), unsafe_allow_html=True)
+                spread_panel(steps)
+        dates = price_dates(today)
+        with footer.container():
+            for icon, line in landing.footer_rows(services.risk_free().describe(), *(dates or (None, None))):
+                st.caption(f"{icon} {line}")
+            st.caption(DISCLAIMER)
+
+
+@st.cache_data(ttl=24 * 3600, show_spinner=False)
+def _first_page(day: str) -> bytes:
+    return page_image(_sample_report(day)["pdf"])
 
 
 # -- clients --------------------------------------------------------------------------------------
@@ -387,6 +503,25 @@ def pick_client(key: str, allow_none: bool = False):
     return choice, True
 
 
+# -- CAS guide ------------------------------------------------------------------------------------
+def cas_guide() -> None:
+    st.markdown(landing.CAS_COVERAGE)
+    for tab, (title, (url, steps)) in zip(
+        st.tabs(list(landing.CAS_STEPS)), landing.CAS_STEPS.items(), strict=True
+    ):
+        with tab:
+            done = 0
+            for name, caption, upto in landing.CAS_IMAGES.get(title, []):
+                text_col, img_col = st.columns([2, 3])
+                for k in range(done, upto):
+                    text_col.markdown(f"**{k + 1}.** {steps[k]}")
+                img_col.image(str(CAS_IMAGE_DIR / name), caption=caption)
+                done = upto
+            for k in range(done, len(steps)):
+                st.markdown(f"**{k + 1}.** {steps[k]}")
+            st.markdown(f"[Open the official page]({url})")
+
+
 # -- CAS upload -----------------------------------------------------------------------------------
 def cas_page() -> None:
     st.title("Read a CAS")
@@ -403,6 +538,8 @@ def cas_page() -> None:
         "For the whole portfolio, add the **CAMS+KFintech** statement (mutual fund folios) and the "
         "**NSDL or CDSL** statement (stocks, ETFs, funds in demat) together. Up to 3 statements."
     )
+    with st.expander("How to get a CAS"):
+        cas_guide()
     files = st.file_uploader(
         "CAS PDFs (CAMS, KFintech, NSDL or CDSL)", type=["pdf"], accept_multiple_files=True, key="cas_files"
     )
@@ -957,7 +1094,10 @@ def show_report(data: dict, key: str = "report") -> None:
 
 # -- routing --------------------------------------------------------------------------------------
 if not keep_session_alive():
-    landing_page()
+    if SS.get("view") == "login":
+        login_page()
+    else:
+        landing_page()
 else:
     PAGES = {
         "Clients": clients_page,

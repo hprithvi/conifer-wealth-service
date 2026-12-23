@@ -6,6 +6,7 @@ import time
 from datetime import date
 from functools import lru_cache
 
+from conifer_harness.interest import InterestClient
 from conifer_harness.prices import PostgresPrices, PriceSource
 from conifer_harness.rates import RiskFreeRate, current_rate
 from conifer_harness.settings import get_settings
@@ -16,6 +17,12 @@ from conifer_harness.supa import AuthClient, Rest, Session
 def auth() -> AuthClient:
     s = get_settings()
     return AuthClient(s.supabase_url, s.supabase_anon_key.get_secret_value(), allow_signup=s.allow_signup)
+
+
+@lru_cache(maxsize=1)
+def interest() -> InterestClient:
+    s = get_settings()
+    return InterestClient(s.supabase_url, s.supabase_anon_key.get_secret_value())
 
 
 def store(session: Session) -> PortfolioStore:

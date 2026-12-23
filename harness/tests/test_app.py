@@ -1,17 +1,20 @@
 """The Streamlit app, driven like a user would, against in-memory fakes of Supabase."""
 
+import html
 import time
 from datetime import date
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from conifer_harness import cas_flow, services
+from conifer_harness import cas_flow, landing, services
 from conifer_harness.rates import RiskFreeRate
 from conifer_harness.store import PortfolioStore
 from conifer_harness.supa import Session
-from tests.fakes import FakeAuth, FakeDb, FakeRest
+from tests.conftest import ISINS
+from tests.fakes import FakeAuth, FakeDb, FakeInterest, FakeRest
 from tests.test_cas_flow import CAMS
 
 APP = str(Path(__file__).parents[1] / "app.py")
@@ -21,6 +24,10 @@ APP = str(Path(__file__).parents[1] / "app.py")
 def env(monkeypatch, prices, master):
     db, auth = FakeDb(), FakeAuth()
     monkeypatch.setattr(services, "auth", lambda: auth)
+    names = [name for _, name in landing.SPREAD_HOLDINGS]
+    monkeypatch.setattr(landing, "SPREAD_HOLDINGS", list(zip(ISINS, names, strict=True)))
+    interest = FakeInterest()
+    monkeypatch.setattr(services, "interest", lambda: interest)
     monkeypatch.setattr(services, "store", lambda s: PortfolioStore(FakeRest(db, s.user_id)))
     monkeypatch.setattr(services, "prices", lambda: prices)
     monkeypatch.setattr(services, "idle_timeout_seconds", lambda: 3600)
@@ -32,6 +39,19 @@ def env(monkeypatch, prices, master):
 
 def app() -> AppTest:
     return AppTest.from_file(APP, default_timeout=60)
+
+
+def login_view() -> AppTest:
+    at = app().run()
+    return at.button(key="open_login").click().run()
+
+
+def on_landing(at) -> bool:
+    return any(b.key == "request_hero" for b in at.button)
+
+
+def on_login(at) -> bool:
+    return any(t.key == "login_email" for t in at.text_input)
 
 
 def logged_in(email="test-adviser-1@example.com", page="Clients") -> AppTest:
@@ -53,48 +73,116 @@ def texts(at) -> str:
 def test_only_the_landing_page_without_a_session(env):
     at = app().run()
     assert not at.exception
-    assert "Why it matters" in [t.label for t in at.tabs]  # the landing page
+    assert on_landing(at) and not on_login(at)
     assert not at.sidebar.radio  # no pages until logged in
-    assert [t.label for t in at.tabs] == [
-        "Why it matters",
-        "What it does",
-        "Sample report",
-        "Data privacy",
-        "How to get a CAS",
-        "Contact us",
-    ]
     page = texts(at)
-    assert "not just the sum of its parts" in page
-    assert (
-        "funds, ETFs and stocks" in page and "together</span>." in page and "No names or PAN stored" in page
-    )
-    assert "start with either one" in page and "No CAS needed" in page
-    assert "randomly generated for illustration" in page and "not recommendations" in page
-    assert "covers **mutual funds only**" in page
-    assert "1. Components" in page and "5. Comparison" in page  # the sample is a full comparison
-    assert len(at.get("download_button")) == 2  # sample PDF, top and bottom
-    assert "mailto:contact@coniferwealth.in" in page
-    assert [b.proto.url for b in at.get("link_button")] == ["mailto:contact@coniferwealth.in"]
-    assert "never stores a client's name, PAN" in page
+    assert landing.HEADLINE in page and landing.LEDES["adviser"] in html.unescape(page)
+    assert [h.value for h in at.header] == [
+        landing.SPREAD_TITLE,
+        landing.PDF_TITLE,
+        landing.STEPS_TITLE,
+        landing.PRIVACY_TITLE,
+        landing.TEAM_TITLE,
+        landing.REQUEST_HEADING,
+    ]
+    assert landing.TEAM_NAMES in page
+    assert "1. Components" not in page  # the full sample opens on request
+    assert "never stores a client's name, PAN" in page and landing.REQUEST_STORED in page
     assert "block bootstrap" in page and "RBI policy repo rate, 6.00%" in page
-    assert "coming soon" not in page and "Mutual funds: KFintech" not in page
-    assert len(at.get("image")) == 2  # the CAMS screenshots
 
 
-def test_plug_leads_to_its_page_after_login(env):
+def test_the_link_picks_the_version_and_is_counted_once(env):
+    at = app()
+    at.query_params["for"] = "distributor"
+    at.query_params["c"] = "mfd-jan"
+    at.query_params["v"] = "b"
+    at.run()
+    assert landing.LEDES["distributor"] in html.unescape(texts(at))
+    assert at.selectbox(key="request_role_page").value == "distributor"
+    at.run()
+    assert services.interest().events == [("page_view", "distributor", "mfd-jan", "b")]
+
+
+@pytest.mark.parametrize("button", ["sample_hero", "sample_pdf"])
+def test_the_full_sample_report_opens_on_request(env, button):
     at = app().run()
-    at.button(key="plug_Model portfolio").click().run()
-    assert "Log in to continue: build a model portfolio." in texts(at)
-    at.text_input(key="login_email").set_value("a@example.com").run()
-    at.button(key="send_code").click().run()
-    at.text_input(key="login_code").set_value("123456")
-    at.button(key="verify_code").click().run()
-    assert at.sidebar.radio[0].value == "Model portfolio"
+    at.button(key=button).click().run()
+    assert not at.exception
+    page = texts(at)
+    assert "randomly generated for illustration" in page and "not recommendations" in page
+    assert "1. Components" in page and "5. Comparison" in page  # a full comparison
+    assert len(at.get("download_button")) == 2  # PDF, top and bottom
+    assert [e[0] for e in services.interest().events] == ["page_view", "sample_report_viewed"]
+
+
+def test_the_slider_changes_the_outcomes(env):
+    at = app().run()
+    many = texts(at)
+    assert "the bank stock alone" in many and many.count("20%</b>") == 5
+    at.select_slider(key="spread_n").set_value(1).run()
+    assert not at.exception
+    one = texts(at)
+    assert "100%</b>" in one and "the bank stock alone" not in one
+
+
+@pytest.mark.parametrize("where", ["dialog", "page"])
+def test_request_access(env, where):
+    at = app().run()
+    if where == "dialog":
+        at.button(key="request_hero").click().run()
+    at.text_input(key=f"request_email_{where}").set_value("new@example.com")
+    at.text_area(key=f"request_note_{where}").set_value("Hello")
+    at.button(key=f"request_send_{where}").click().run()
+    assert not at.exception
+    interest = services.interest()
+    assert interest.requests == [("new@example.com", "adviser", "Hello", "")]
+    assert interest.events[-1][0] == "access_request_sent"
+    assert ("access_request_clicked" in [e[0] for e in interest.events]) == (where == "dialog")
+    assert landing.REQUEST_DONE in texts(at)
+
+
+def test_the_page_works_when_tracking_is_down(env):
+    services.interest().broken = True
+    at = app().run()
+    assert not at.exception and on_landing(at)
+    at.text_input(key="request_email_page").set_value("new@example.com")
+    at.button(key="request_send_page").click().run()
+    assert "couldn't be saved" in texts(at) and "contact@coniferwealth.in" in texts(at)
+    assert landing.REQUEST_DONE not in texts(at)
+
+
+def test_the_page_works_without_prices(env, monkeypatch):
+    def down():
+        raise RuntimeError("no prices")
+
+    monkeypatch.setattr(services, "prices", down)
+    st.cache_resource.clear()  # an earlier test may have built the sample already
+    st.cache_data.clear()
+    at = app().run()
+    assert not at.exception and on_landing(at)
+    assert landing.SPREAD_TITLE not in [h.value for h in at.header]  # nothing half-drawn
+    at.button(key="sample_hero").click().run()
+    assert not at.exception and "couldn't be built right now" in texts(at)
+
+
+def test_login_link_and_back(env):
+    at = login_view()
+    assert on_login(at) and not on_landing(at)
+    at.button(key="back").click().run()
+    assert on_landing(at)
+
+
+def test_cas_guide_is_on_the_cas_page(env):
+    PortfolioStore(FakeRest(env[0], "uid-test-adviser-1@example.com")).add_client("Client A")
+    at = logged_in(page="Read a CAS")
+    assert not at.exception
+    assert "covers **mutual funds only**" in texts(at)
+    assert len(at.get("image")) == 2  # the CAMS screenshots
 
 
 def test_login_with_emailed_code(env):
     _, auth = env
-    at = app().run()
+    at = login_view()
     at.text_input(key="login_email").set_value("New.Adviser@example.com")
     at.button(key="send_code").click().run()
     assert auth.sent == ["new.adviser@example.com"]
@@ -111,7 +199,7 @@ def test_login_with_emailed_code(env):
 def test_a_code_you_already_have_works_without_sending_another(env):
     _, auth = env
     auth.sent.append("test-adviser-1@example.com")  # e.g. a code from test_login_code.py
-    at = app().run()
+    at = login_view()
     at.text_input(key="login_email").set_value("test-adviser-1@example.com").run()
     at.text_input(key="login_code").set_value(FakeAuth.CODE)
     at.button(key="verify_code").click().run()
@@ -120,7 +208,7 @@ def test_a_code_you_already_have_works_without_sending_another(env):
 
 
 def test_resend_is_blocked_for_a_minute(env):
-    at = app().run()
+    at = login_view()
     at.text_input(key="login_email").set_value("a@example.com")
     at.button(key="send_code").click().run()
     assert at.button(key="send_code").disabled
@@ -132,7 +220,7 @@ def test_idle_session_is_logged_out(env):
     at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-x", "x@example.com")
     at.session_state["last_active"] = time.time() - 4000
     at.run()
-    assert "Why it matters" in [t.label for t in at.tabs]  # the landing page
+    assert on_login(at)
     assert "inactivity" in texts(at)
     assert auth.signed_out == ["x@example.com"]
 
@@ -141,7 +229,7 @@ def test_log_out_button(env):
     _, auth = env
     at = logged_in()
     at.sidebar.button[0].click().run()
-    assert "Why it matters" in [t.label for t in at.tabs]  # the landing page
+    assert on_login(at)
     assert auth.signed_out == ["test-adviser-1@example.com"]
 
 
@@ -433,7 +521,7 @@ def test_logged_out_at_30_minutes(env, clock):
     assert not at.exception and not at.warning
     clock.t += 30 * 60
     at.run()
-    assert "Why it matters" in [t.label for t in at.tabs]  # the landing page
+    assert on_login(at)
     assert "inactivity" in texts(at)
     assert auth.signed_out == ["a@example.com"]
 
@@ -444,7 +532,7 @@ def test_a_real_interaction_before_30_minutes_keeps_the_login(clock):
     at.run()  # a full run is a click or edit
     clock.t += 29 * 60
     at.run()
-    assert at.sidebar.radio and "Why it matters" not in [t.label for t in at.tabs]
+    assert at.sidebar.radio and not on_login(at) and not on_landing(at)
 
 
 def test_sample_statement_runs_the_same_confirm_and_save_steps(env, monkeypatch):

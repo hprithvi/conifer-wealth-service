@@ -8,6 +8,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 
+from conifer_harness.interest import InterestError
 from conifer_harness.supa import AuthError, RestError, Session
 
 TABLES = ("clients", "portfolios", "holdings", "runs")
@@ -129,3 +130,22 @@ class FakeAuth:
 
     def sign_out(self, session):
         self.signed_out.append(session.email)
+
+
+class FakeInterest:
+    """Collects landing events and access requests."""
+
+    def __init__(self):
+        self.events: list[tuple] = []
+        self.requests: list[tuple] = []
+        self.broken = False
+
+    def record(self, event, tags):
+        if self.broken:
+            raise RuntimeError("tracking is down")
+        self.events.append((event, tags.audience, tags.campaign, tags.variant))
+
+    def request_access(self, email, role, note, tags):
+        if self.broken:
+            raise InterestError("Your request couldn't be saved. Please email contact@coniferwealth.in")
+        self.requests.append((email, role, note, tags.campaign))

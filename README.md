@@ -44,7 +44,8 @@ backend/
     functional/  end-to-end through the API
     golden/      locked expected outputs; any change in results fails
 frontend/        React + TypeScript app (Vite): home page, email-OTP login, consent, dashboard
-docs/            setup guides (auth-setup.md: Supabase email OTP)
+harness/         Streamlit app: public landing page, then the adviser tools behind login
+docs/            setup guides (auth-setup.md: Supabase email OTP; landing-page.md: cold-email campaigns)
 ```
 
 ## Running it locally
