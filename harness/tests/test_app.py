@@ -9,7 +9,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from conifer_harness import cas_flow, landing, landing_sample, services
+from conifer_harness import cas_flow, landing, landing_sample, services, theme
 from conifer_harness.logins import Login, Logins
 from conifer_harness.prices import FramePrices
 from conifer_harness.rates import RiskFreeRate
@@ -38,6 +38,7 @@ def env(monkeypatch, prices, master):
     monkeypatch.setattr(services, "idle_timeout_seconds", lambda: 3600)
     monkeypatch.setattr(services, "idle_warning_seconds", lambda: 300)
     monkeypatch.setattr(services, "risk_free", lambda: RiskFreeRate(0.06, "2026-12-21", "configured"))
+    monkeypatch.setattr(services, "configured_rate", lambda: 0.06)
     monkeypatch.setattr(cas_flow, "get_master", lambda: master)
     return db, auth
 
@@ -105,10 +106,12 @@ def test_only_the_landing_page_without_a_session(env):
         landing.TEAM_TITLE,
         landing.REQUEST_HEADING,
     ]
-    assert landing.TEAM_NAMES in page
+    assert landing.TEAM_NAMES in page and landing.PRIVACY_LEADS["adviser"] in page
     assert "1. Components" not in page  # the full sample opens on request
     assert "never stores a client's name, PAN" in page and landing.REQUEST_STORED in page
-    assert "block bootstrap" in page and "RBI policy repo rate, 6.00%" in page
+    assert landing.FOOTER_SOURCES in page
+    assert f"This is analysis, not investment advice. {landing.FOOTER_RISK}" in page
+    assert "block bootstrap" not in page and "repo rate" not in page  # the method is in the report
 
 
 def test_the_link_picks_the_version_and_is_counted_once(env):
@@ -117,7 +120,9 @@ def test_the_link_picks_the_version_and_is_counted_once(env):
     at.query_params["c"] = "mfd-jan"
     at.query_params["v"] = "b"
     at.run()
-    assert landing.QUESTIONS["distributor"] in html.unescape(texts(at))
+    page = html.unescape(texts(at))
+    assert landing.QUESTIONS["distributor"] in page
+    assert landing.PRIVACY_LEADS["distributor"] in page and landing.PRIVACY_LEADS["adviser"] not in page
     assert at.selectbox(key="request_role_page").value == "distributor"
     at.run()
     assert services.interest().events == [("page_view", "distributor", "mfd-jan", "b")]
@@ -230,6 +235,25 @@ def test_the_page_works_without_prices(env, monkeypatch):
     assert landing.HERO_SUPPORT in texts(at)  # the hero needs no prices
     at.button(key="sample_hero").click().run()
     assert not at.exception and "couldn't be built right now" in texts(at)
+
+
+def test_a_skeleton_holds_the_widgets_place_only_the_first_time(env, monkeypatch):
+    drawn, real = [], theme.panel_skeleton
+    monkeypatch.setattr(theme, "panel_skeleton", lambda *a: drawn.append(1) or real(*a))
+    at = app().run()
+    assert not at.exception and drawn == [1]
+    assert landing.MIX_LOADING not in "".join(h.proto.body for h in at.get("html"))  # replaced
+    assert at.button(key="mix_reset")
+    at.run()
+    assert drawn == [1]
+
+
+def test_the_landing_page_does_not_wait_for_the_repo_rate(env, monkeypatch):
+    asked = []
+    monkeypatch.setattr(services, "risk_free", lambda: asked.append(1))
+    st.cache_resource.clear()
+    at = app().run()
+    assert not at.exception and at.button(key="mix_reset") and asked == []
 
 
 def test_login_link_and_back(env):

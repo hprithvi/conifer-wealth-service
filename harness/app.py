@@ -163,23 +163,10 @@ def _sample_report(day: str) -> dict:
     return landing_sample.build_report()
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False)
-def _price_dates(day: str) -> tuple[str, str]:
-    first, last = services.prices().date_range()
-    return f"{first:%d %b %Y}", f"{last:%d %b %Y}"
-
-
 def sample_report(day: str) -> dict | None:
     try:  # failures aren't cached, so the next visit tries again
         return _sample_report(day)
     except Exception:  # noqa: BLE001  (the landing page must load even if prices can't be read)
-        return None
-
-
-def price_dates(day: str) -> tuple[str, str] | None:
-    try:
-        return _price_dates(day)
-    except Exception:  # noqa: BLE001
         return None
 
 
@@ -274,8 +261,9 @@ def _mix_prices(day: str) -> playground.MixPrices:
 
 @st.cache_resource(ttl=24 * 3600, max_entries=300, show_spinner=False)
 def _mix_analysis(day: str, mix: tuple[int, ...]) -> PortfolioAnalysis:
+    # The rate only affects Sharpe ratios, which the panel doesn't show, so don't wait for rbi.org.in.
     return playground.analyse_mix(
-        landing.MIX_HOLDINGS, mix, _mix_prices(day), landing.SAMPLE_SEED, services.risk_free().rate
+        landing.MIX_HOLDINGS, mix, _mix_prices(day), landing.SAMPLE_SEED, services.configured_rate()
     )
 
 
@@ -390,8 +378,8 @@ def privacy_details() -> None:
 
 
 def landing_page() -> None:
-    """One scroll. Only the try-it-yourself panel and the price dates need prices, and they are filled
-    in last, so everything else shows at once even when the app has just woken up."""
+    """One scroll. Only the try-it-yourself panel needs prices, and it is filled in last, so everything
+    else shows at once even when the app has just woken up. Until then a skeleton holds its place."""
     tags = read_tags(st.query_params)
     count(VIEWED, tags)
 
@@ -431,6 +419,12 @@ def landing_page() -> None:
                 st.html(hero_art())
 
         mix = st.empty()
+        with mix.container(key="sec_mix"):
+            st.header(landing.MIX_TITLE, anchor=False)
+            st.markdown(theme.paragraph(landing.MIX_TEXT, "cw-read"), unsafe_allow_html=True)
+            panel = st.empty()
+            if not SS.get("mix_shown"):  # later reruns keep the panel on screen until it is redrawn
+                panel.html(theme.panel_skeleton(landing.MIX_LOADING, len(landing.MIX_START)))
         with st.container(key="sec_pdf"):
             page, words = st.columns([6, 5], gap="large", vertical_alignment="center")
             with page.container(key="pdf_page"):
@@ -453,6 +447,8 @@ def landing_page() -> None:
                 col.markdown(theme.step(n, title, text), unsafe_allow_html=True)
         with st.container(key="sec_privacy"):
             st.header(landing.PRIVACY_TITLE, anchor=False)
+            lead = f"{landing.PRIVACY_LEADS[tags.audience]}\n{landing.PRIVACY_CONTROL}"
+            st.markdown(theme.paragraph(lead, "cw-names cw-lines"), unsafe_allow_html=True)
             st.markdown(theme.paragraph(landing.PRIVACY_TEXT, "cw-read"), unsafe_allow_html=True)
             privacy_details()
         with st.container(key="sec_team"):
@@ -466,19 +462,17 @@ def landing_page() -> None:
             with right:
                 request_form(tags, "page")
             with st.container(key="footer"):
-                footer = st.empty()
+                st.caption(landing.FOOTER_SOURCES)
+                st.caption(f"{DISCLAIMER} {landing.FOOTER_RISK}")
 
         today = date.today().isoformat()
         if mix_ready(today):
-            with mix.container(key="sec_mix"):
-                st.header(landing.MIX_TITLE, anchor=False)
-                st.markdown(theme.paragraph(landing.MIX_TEXT, "cw-read"), unsafe_allow_html=True)
+            with panel.container():
                 mix_panel(today)
-        dates = price_dates(today)
-        with footer.container():
-            for icon, line in landing.footer_rows(services.risk_free().describe(), *(dates or (None, None))):
-                st.caption(f"{icon} {line}")
-            st.caption(DISCLAIMER)
+            SS["mix_shown"] = True
+        else:
+            mix.empty()
+            SS.pop("mix_shown", None)
 
 
 # -- routing --------------------------------------------------------------------------------------

@@ -77,6 +77,7 @@ MIX_TEXT = (
     "Take out the gold, swap a stock or add a pharma one. See how the range of possible outcomes and "
     "the diversification scores respond."
 )
+MIX_LOADING = "Loading prices…"
 MIX_MAX = 8
 
 
@@ -140,17 +141,26 @@ STEPS = [
     ("See what stands out", "Look at the portfolio on its own, or next to a model you've built."),
 ]  # fmt: skip
 
-PRIVACY_TITLE = "We never store the CAS"
+PRIVACY_TITLE = "Control and privacy first"
+# As with QUESTIONS, the distributor version doesn't speak of advice.
+PRIVACY_LEADS = {
+    "adviser": "You handle the advisory, we handle the data.",
+    "distributor": "You handle the client, we handle the data.",
+}
+PRIVACY_CONTROL = "You stay in control, supercharged with data and insights."
 PRIVACY_TEXT = (
-    "No names, PAN, folio numbers or rupee values. If you save a portfolio, we keep each holding's ISIN "
-    "and its percentage weight, under a nickname you choose for the client."
+    "We never store sensitive client data. From the statements you upload, we keep only each holding's ISIN "
+    "and its percentage allocation, under the nickname you choose for the client. Never the actual amount. "
+    "The CAS itself is never stored."
 )
 
 TEAM_TITLE = "Who's behind Conifer"
 TEAM_NAMES = "Prithvi and Suman"
 TEAM_TEXT = (
-    "We're building Conifer and testing it with a small group. We'd like to hear from advisers and "
-    "distributors about what helps in a client conversation, and what doesn't."
+    "We've seen some of the challenges mutual fund distributors and investment advisers face. We want to "
+    "use our experience in finance and tech to make their work easier, by empowering them with data and "
+    "insights. We'd like to hear from advisers and distributors about what helps in a client "
+    "conversation, and what doesn't."
 )
 
 REQUEST_TITLE = "Request access"
@@ -262,17 +272,8 @@ CAS_IMAGES = {
 }
 
 
-def footer_rows(repo_rate_text: str, first: str | None, last: str | None) -> list[tuple[str, str]]:
-    rows = [
-        (":material/casino:", "Monte Carlo by block bootstrap of real daily returns: 10,000 runs, a fixed "
-         "seed per login."),
-        (":material/percent:", f"Sharpe ratios use the {repo_rate_text} as the risk-free rate."),
-    ]  # fmt: skip
-    if first and last:
-        rows.append((":material/database:", f"End-of-day prices from {first} to {last}: fund NAVs from "
-                     "AMFI (via mfapi.in), stock and ETF closes from NSE."))  # fmt: skip
-    return rows
-
+FOOTER_SOURCES = "Based on end-of-day prices from AMFI and NSE."
+FOOTER_RISK = "Outcomes are simulated from past prices and are not guaranteed."  # follows the disclaimer
 
 CONTACT_EMAIL = "contact@coniferwealth.in"
 

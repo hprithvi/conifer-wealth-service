@@ -159,8 +159,13 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .cw-holds {{ right: 1.5%; bottom: 83%; color: {LIME}; }}
 .cw-falls {{ left: 0; top: 92%; color: {CORAL}; }}
 
-/* white sections */
+/* white sections, with two on a pale tint that runs to the window's edges */
 [class*="st-key-sec_"] {{ padding: 5rem 0; }}
+.st-key-sec_steps, .st-key-sec_team {{ position: relative; isolation: isolate; }}
+.st-key-sec_steps::before, .st-key-sec_team::before {{
+  content: ""; position: absolute; z-index: -2; top: 0; bottom: 0; left: 50%; width: 100vw;
+  transform: translateX(-50%); background: {PANEL};
+}}
 [class*="st-key-sec_"] h2 {{ font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.02; padding: 0 0 0.6rem; }}
 .cw-read {{ font-size: 1.15rem; line-height: 1.55; color: {MUTED}; max-width: 38em; }}
 .st-key-panel {{ background: {PANEL}; border-radius: 24px; padding: 1.5rem; margin-top: 1rem; }}
@@ -171,6 +176,24 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 [class*="st-key-mix_remove_"] button [data-testid="stMarkdownContainer"] {{
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }}
+.cw-skel {{
+  display: grid; grid-template-columns: 4fr 7fr; align-items: start; gap: 1rem;
+  margin-top: 1rem; padding: 1.5rem;
+  background: {PANEL}; border-radius: 24px;
+}}
+.cw-skel > div {{
+  display: flex; flex-direction: column; gap: 1rem; padding: 1.4rem; background: #FFFFFF; border-radius: 16px;
+}}
+.cw-skel p {{ margin: 0; color: {MUTED}; }}
+.cw-skel i {{
+  display: block; height: 2.5rem; background: {RULE}; border-radius: 8px;
+  animation: cw-pulse 1.6s ease-in-out infinite;
+}}
+.cw-skel .figs {{ display: flex; gap: 2.2rem; margin: 0.5rem 0; }}
+.cw-skel .figs i {{ width: 5.5rem; height: 3.5rem; }}
+.cw-skel i.chart {{ height: 330px; }}
+.cw-skel i.line {{ width: 60%; height: 1.2rem; }}
+@keyframes cw-pulse {{ 50% {{ opacity: 0.45; }} }}
 .cw-figs {{ margin: 0.5rem 0; display: flex; flex-wrap: wrap; gap: 0.6rem 2.2rem; }}
 .cw-figs span {{ display: block; font-size: 0.88rem; color: {MUTED}; }}
 .cw-figs b {{ font-size: 2rem; line-height: 1.1; letter-spacing: -0.04em; }}
@@ -178,7 +201,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .st-key-pdf_page img {{ border-radius: 6px; box-shadow: 0 12px 40px rgba(12, 59, 44, 0.18); }}
 .st-key-pdf_page {{ background: {PANEL}; border-radius: 24px; padding: clamp(1rem, 4vw, 3rem); }}
 .cw-names {{ font-size: 1.6rem !important; font-weight: 600; letter-spacing: -0.03em; color: {GREEN}; }}
-.st-key-sec_team {{ padding-top: 0; }}
+.cw-lines {{ white-space: pre-line; line-height: 1.25 !important; }}  /* keeps the text's own line breaks */
 .st-key-sec_steps h3 {{ padding: 0.6rem 0 0.4rem; }}
 .cw-step b.n {{ display: block; margin-top: 1rem; font-size: 3.4rem; line-height: 1;
   letter-spacing: -0.05em; color: {GREEN};
@@ -207,9 +230,15 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
   .cw-end {{ font-size: 1.05rem; }}
   [class*="st-key-sec_"] {{ padding: 3.2rem 0; }}
   .st-key-panel {{ padding: 0.7rem; }}
+  .cw-skel {{ grid-template-columns: 1fr; padding: 0.7rem; }}
+  .cw-skel > div {{ padding: 1rem; }}
+  .cw-skel .figs {{ gap: 1rem; }}
   .st-key-panel_controls, .st-key-panel_chart {{ padding: 1rem; }}
 }}
-@media (prefers-reduced-motion: reduce) {{ * {{ transition: none !important; }} }}
+@media (prefers-reduced-motion: reduce) {{
+  * {{ transition: none !important; }}
+  .cw-skel i {{ animation: none; }}
+}}
 
 /* report tables: metric names link to their meaning; A and B columns have their own tint */
 .cw-table-wrap {{ overflow-x: auto; margin: 0 0 1rem; }}
@@ -253,6 +282,17 @@ def figures(items: list[tuple[str, str]], before: list[str] | None = None) -> st
         for (k, v), w in zip(items, was, strict=True)
     )
     return f'<div class="cw-figs">{cells}</div>'
+
+
+def panel_skeleton(message: str, rows: int) -> str:
+    """Grey blocks in the shape of the try-it-yourself panel, shown until its prices are read."""
+    figs = f'<div class="figs" aria-hidden="true">{"<i></i>" * 3}</div>'
+    line = '<i class="line" aria-hidden="true"></i>'
+    controls = '<i aria-hidden="true"></i>' * (rows + 2)  # the holdings, "Add a holding", "Start again"
+    return (
+        f'<div class="cw-skel"><div><p role="status">{html.escape(message)}</p>{controls}</div>'
+        f'<div>{figs}<i class="chart" aria-hidden="true"></i>{line}{figs}{line}</div></div>'
+    )
 
 
 def step(n: int, title: str, text: str) -> str:

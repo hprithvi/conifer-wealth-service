@@ -78,7 +78,9 @@ def test_landing_tables_hold_only_what_the_page_says():
 
 def test_both_versions_are_complete_and_dont_promise_branding():
     assert set(landing.QUESTIONS) == set(AUDIENCES)
-    assert "advise" not in landing.QUESTIONS["distributor"].lower()
+    assert set(landing.PRIVACY_LEADS) == set(AUDIENCES)
+    for words in (landing.QUESTIONS, landing.PRIVACY_LEADS):
+        assert not re.search("advi[sc]e|advisory", words["distributor"], re.I)
     pairs = [*landing.INSIGHTS, *landing.STEPS]
     words = " ".join([*HERO_WORDS, *(x for p in pairs for x in p)]).lower()
     assert "white-label" not in words and "your logo" not in words and "your brand" not in words
@@ -111,7 +113,12 @@ def test_the_message_is_insight_not_a_document():
 def test_privacy_text_matches():
     stored = " ".join(landing.PRIVACY_STORED)
     assert "only its ISIN" in stored and "percentage weight" in stored
-    assert "ISIN and its percentage weight" in landing.PRIVACY_TEXT.replace("\n", " ")
+    for claim in (
+        "only each holding's ISIN and its percentage allocation",
+        "nickname",
+        "CAS itself is never",
+    ):
+        assert claim in landing.PRIVACY_TEXT
     never = " ".join(landing.PRIVACY_NOT_STORED)
     for item in ("CAS PDF", "password", "PAN", "units held", "rupee values"):
         assert item in never

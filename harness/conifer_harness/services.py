@@ -69,6 +69,11 @@ def _risk_free_on(day: date) -> RiskFreeRate:
     return current_rate(s.repo_rate_fallback, s.repo_rate_fallback_as_of, day)
 
 
+def configured_rate() -> float:
+    """The repo rate from the settings, for when nothing that depends on it is shown."""
+    return get_settings().repo_rate_fallback
+
+
 def risk_free() -> RiskFreeRate:
     """The RBI repo rate, read at most once a day."""
     return _risk_free_on(date.today())
