@@ -72,16 +72,33 @@ def test_landing_tables_hold_only_what_the_page_says():
 
 def test_both_versions_are_complete_and_dont_promise_branding():
     assert set(landing.LEDES) == set(AUDIENCES)
-    pairs = [*landing.PDF_POINTS, *landing.STEPS]
+    pairs = [*landing.INSIGHTS, *landing.STEPS]
     words = " ".join([*landing.LEDES.values(), *(x for p in pairs for x in p)]).lower()
     assert "white-label" not in words and "your logo" not in words and "your brand" not in words
 
 
-def test_the_slider_names_kinds_not_products():
-    pool = {isin for isins in landing.SAMPLE_POOL.values() for isin in isins}
-    assert {isin for isin, _ in landing.SPREAD_HOLDINGS} <= pool
-    names = " ".join(name for _, name in landing.SPREAD_HOLDINGS)
-    assert not re.search("HDFC|ICICI|SBI|Motilal", names)
+def test_the_widget_never_names_a_real_product():
+    names = " ".join(h.label for h in landing.MIX_HOLDINGS)
+    real = (
+        "HDFC|ICICI|SBI|Motilal|Parag|Tata|DSP|Nippon|Nifty|Reliance|Infosys|TCS|Consultancy|Hindustan|"
+        "Unilever|Maruti|Suzuki|ONGC|Oil|Airtel|Bharti|Titan|Pharmaceutical|S&P"
+    )
+    assert not re.search(real, names, re.I)
+    assert not re.search(r"IN[EF][0-9A-Z]{9}", names)
+
+
+def test_the_widget_list_is_sound():
+    for values in zip(*[(h.isin, h.name) for h in landing.MIX_HOLDINGS], strict=True):
+        assert len(set(values)) == len(landing.MIX_HOLDINGS)
+    assert len(set(landing.MIX_START)) == 5 and max(landing.MIX_START) < len(landing.MIX_HOLDINGS)
+    assert "Gold ETF" in [landing.MIX_HOLDINGS[k].kind for k in landing.MIX_START]
+
+
+def test_the_message_is_insight_not_a_document():
+    pairs = [*landing.INSIGHTS, *landing.STEPS]
+    titles = [landing.MIX_TITLE, landing.INSIGHTS_TITLE, landing.INSIGHTS_CLOSE, landing.STEPS_TITLE]
+    words = " ".join([*landing.LEDES.values(), *titles, *(x for p in pairs for x in p)])
+    assert not re.search(r"hand the client|\bCAS\b|\bPDF\b", words, re.I)
 
 
 def test_privacy_text_matches():

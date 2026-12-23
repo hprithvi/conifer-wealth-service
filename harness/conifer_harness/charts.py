@@ -1,6 +1,7 @@
 """Charts for the report: Plotly figures for the screen, matplotlib PNGs for the PDF.
 
-Both are drawn from the same data so the screen and the PDF show the same picture.
+Both are drawn from the same data, in the same colours and font, so the screen and the PDF show the
+same picture.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ import io
 import string
 
 import matplotlib
+import matplotlib.font_manager
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -17,21 +19,35 @@ import pandas as pd  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
 
 from conifer_harness.analysis import TABLE_HORIZONS, Report  # noqa: E402
+from conifer_harness.theme import FONT, FONT_FILES, MUTED, TEXT  # noqa: E402
+
+for _file in FONT_FILES.values():
+    matplotlib.font_manager.fontManager.addfont(_file)
+plt.rcParams.update(
+    {
+        "font.family": [FONT, "DejaVu Sans"],  # the second only for characters the first lacks
+        "axes.unicode_minus": False,
+        "text.color": TEXT,
+        "axes.labelcolor": MUTED,
+        "axes.edgecolor": MUTED,
+        "axes.titlelocation": "left",
+        "axes.titleweight": "bold",
+        "xtick.color": MUTED,
+        "ytick.color": MUTED,
+    }
+)
 
 TRADING_DAYS_PER_MONTH = 21
 # Conifer brand: green for the current (or single) portfolio, blue for the model. Distinct in
 # lightness as well as hue, so they stay apart for colour-blind readers.
-COLORS = ["#10B981", "#2563EB"]  # the PDF
-COLORS_UI = ["#0F7B57", "#3B63D1"]  # the screen: deeper, to read on white
+COLORS = ["#0F7B57", "#3B63D1"]
 PIE = [  # brand greens and blues first, then supporting hues
     "#10B981", "#2563EB", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4",
     "#84CC16", "#6366F1", "#F472B6", "#A3A3A3", "#34D399", "#60A5FA",
 ]  # fmt: skip
-VOL_BANDS_UI = [(0, 15, "#10B981", "Low"), (15, 25, "#F59E0B", "Moderate"), (25, 50, "#EF4444", "High")]
-VOL_BANDS = [(0, 15, "#C8E6C9", "Low"), (15, 25, "#FFF59D", "Moderate"), (25, 50, "#FFCDD2", "High")]
+VOL_BANDS = [(0, 15, "#10B981", "Low"), (15, 25, "#F59E0B", "Moderate"), (25, 50, "#EF4444", "High")]
 # 6 and 12 months: light and dark green
-SHADES = ["#6EE7B7", "#059669"]  # the PDF
-SHADES_UI = ["#7DBFA3", "#0F7B57"]  # the screen
+SHADES = ["#7DBFA3", "#0F7B57"]
 BAR_ROWS = ["Bottom 10%", "Median", "Top 10%", "Mean"]
 
 
@@ -116,8 +132,8 @@ def vol_gauge_ui(report: Report) -> go.Figure:
                 domain={"x": [i / n + 0.03, (i + 1) / n - 0.03], "y": [0, 1]},
                 gauge={
                     "axis": {"range": [0, 50]},
-                    "bar": {"color": COLORS_UI[i]},
-                    "steps": [{"range": [lo, hi], "color": _rgba(c, 0.35)} for lo, hi, c, _ in VOL_BANDS_UI],
+                    "bar": {"color": COLORS[i]},
+                    "steps": [{"range": [lo, hi], "color": _rgba(c, 0.35)} for lo, hi, c, _ in VOL_BANDS],
                 },
             )
         )
@@ -128,8 +144,8 @@ def vol_gauge_ui(report: Report) -> go.Figure:
 def vol_gauge_png(report: Report) -> bytes:
     fig, ax = plt.subplots(figsize=(6.4, 1.0 + 0.45 * len(report.portfolios)))
     for lo, hi, c, name in VOL_BANDS:
-        ax.axvspan(lo, hi, color=c)
-        ax.text((lo + hi) / 2, len(report.portfolios) - 0.35, name, ha="center", fontsize=7, color="#555")
+        ax.axvspan(lo, hi, color=c, alpha=0.35, lw=0)
+        ax.text((lo + hi) / 2, len(report.portfolios) - 0.35, name, ha="center", fontsize=7, color=MUTED)
     for i, a in enumerate(report.portfolios):
         v = a.annual_volatility * 100
         ax.barh(i, v, height=0.35, color=COLORS[i])
@@ -220,7 +236,7 @@ def _panel_title(report: Report, i: int, what: str) -> str:
 def fan_ui(report: Report, i: int = 0) -> go.Figure:
     """The fan of possible paths for one portfolio (index i). In a comparison every panel uses the
     same y-axis range, so the two can be shown side by side."""
-    a, c = report.portfolios[i], COLORS_UI[i]
+    a, c = report.portfolios[i], COLORS[i]
     f = a.fan
     x = _fan_x(f)
     fig = go.Figure()
@@ -287,7 +303,7 @@ PATTERN_B_UI = {"shape": "/", "size": 7, "solidity": 0.25}
 def histogram_ui(report: Report, i: int = 0) -> go.Figure:
     """Smooth spread of final returns for one portfolio, with bottom 10% / median / top 10% marked.
     Shared axes across a comparison's panels."""
-    a, c = report.portfolios[i], COLORS_UI[i]
+    a, c = report.portfolios[i], COLORS[i]
     grid, dens = _density_grid(report)
     fill = {"fillcolor": _rgba(c, 0.35)}
     if i == 1:
@@ -399,7 +415,7 @@ def bars_ui(report: Report) -> go.Figure:
                 name=n, x=BAR_ROWS, y=v, marker_color=c,
                 marker_pattern=_bar_pattern(report, k),
             )
-            for k, (n, v, c) in enumerate(_bar_series(report, COLORS_UI, SHADES_UI))
+            for k, (n, v, c) in enumerate(_bar_series(report, COLORS, SHADES))
         ]
     )  # fmt: skip
     fig.update_layout(

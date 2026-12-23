@@ -10,10 +10,11 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from conifer_harness import cas_flow, landing, services
+from conifer_harness.prices import FramePrices
 from conifer_harness.rates import RiskFreeRate
 from conifer_harness.store import PortfolioStore
 from conifer_harness.supa import Session
-from tests.conftest import ISINS
+from tests.conftest import ISINS, synthetic_closes
 from tests.fakes import FakeAuth, FakeDb, FakeInterest, FakeRest
 from tests.test_cas_flow import CAMS
 
@@ -24,8 +25,9 @@ APP = str(Path(__file__).parents[1] / "app.py")
 def env(monkeypatch, prices, master):
     db, auth = FakeDb(), FakeAuth()
     monkeypatch.setattr(services, "auth", lambda: auth)
-    names = [name for _, name in landing.SPREAD_HOLDINGS]
-    monkeypatch.setattr(landing, "SPREAD_HOLDINGS", list(zip(ISINS, names, strict=True)))
+    # Made-up prices for the landing page's short list too; the first five columns stay the same.
+    every = list(dict.fromkeys([*ISINS, *(h.isin for h in landing.MIX_HOLDINGS)]))
+    prices = FramePrices(synthetic_closes(every), list(prices.listings.values()), prices.aliases)
     interest = FakeInterest()
     monkeypatch.setattr(services, "interest", lambda: interest)
     monkeypatch.setattr(services, "store", lambda s: PortfolioStore(FakeRest(db, s.user_id)))
@@ -78,8 +80,8 @@ def test_only_the_landing_page_without_a_session(env):
     page = texts(at)
     assert landing.HEADLINE in page and landing.LEDES["adviser"] in html.unescape(page)
     assert [h.value for h in at.header] == [
-        landing.SPREAD_TITLE,
-        landing.PDF_TITLE,
+        landing.MIX_TITLE,
+        landing.INSIGHTS_TITLE,
         landing.STEPS_TITLE,
         landing.PRIVACY_TITLE,
         landing.TEAM_TITLE,
@@ -115,14 +117,50 @@ def test_the_full_sample_report_opens_on_request(env, button):
     assert [e[0] for e in services.interest().events] == ["page_view", "sample_report_viewed"]
 
 
-def test_the_slider_changes_the_outcomes(env):
+def held(at) -> list[int]:
+    return at.session_state["mix"]
+
+
+def test_the_widget_removes_swaps_adds_and_starts_again(env):
     at = app().run()
-    many = texts(at)
-    assert "the bank stock alone" in many and many.count("20%</b>") == 5
-    at.select_slider(key="spread_n").set_value(1).run()
+    first = texts(at)
+    assert held(at) == [0, 1, 2, 3, 4] and "5 holdings, 20% each" in first
+    assert "<em>was " not in first and "Dashed:" not in first
+    assert at.button(key="mix_reset").disabled
+
+    at.button(key="mix_remove_4").click().run()  # no gold
+    page = texts(at)
+    assert held(at) == [0, 1, 2, 3] and "4 holdings, 25% each" in page
+    assert page.count("<em>was ") == 6 and "Dashed: the same for the starting portfolio" in page
+
+    at.selectbox(key="mix_0").set_value(7).run()  # another stock in the same place
+    assert held(at) == [7, 1, 2, 3]
+    at.selectbox(key="mix_add").set_value(0).run()  # and the first one back, at the end
+    assert held(at) == [7, 1, 2, 3, 0]
+    assert at.selectbox(key="mix_0").value == 0 and at.selectbox(key="mix_add").value is None
+
+    at.button(key="mix_reset").click().run()
     assert not at.exception
-    one = texts(at)
-    assert "100%</b>" in one and "the bank stock alone" not in one
+    assert held(at) == [0, 1, 2, 3, 4] and texts(at) == first
+
+
+def test_the_widget_keeps_between_1_and_8_holdings(env):
+    at = app().run()
+    for k in (5, 6, 7):
+        at.selectbox(key="mix_add").set_value(k).run()
+    assert len(held(at)) == 8 and at.selectbox(key="mix_add").disabled
+    assert "8 holdings, 12.5% each" in texts(at)
+    for k in held(at)[1:]:
+        at.button(key=f"mix_remove_{k}").click().run()
+    assert not at.exception
+    assert held(at) == [0] and at.button(key="mix_remove_0").disabled
+    assert "1 holding, 100%" in texts(at)
+
+
+def test_the_widget_never_offers_what_is_already_held(env):
+    at = app().run()
+    assert len(at.selectbox(key="mix_add").options) == len(landing.MIX_HOLDINGS) - 5
+    assert len(at.selectbox(key="mix_0").options) == len(landing.MIX_HOLDINGS) - 4
 
 
 @pytest.mark.parametrize("where", ["dialog", "page"])
@@ -160,7 +198,7 @@ def test_the_page_works_without_prices(env, monkeypatch):
     st.cache_data.clear()
     at = app().run()
     assert not at.exception and on_landing(at)
-    assert landing.SPREAD_TITLE not in [h.value for h in at.header]  # nothing half-drawn
+    assert landing.MIX_TITLE not in [h.value for h in at.header]  # nothing half-drawn
     at.button(key="sample_hero").click().run()
     assert not at.exception and "couldn't be built right now" in texts(at)
 
@@ -205,6 +243,16 @@ def test_a_code_you_already_have_works_without_sending_another(env):
     at.button(key="verify_code").click().run()
     assert at.title[0].value == "Clients"
     assert auth.sent == ["test-adviser-1@example.com"]  # nothing new was sent
+
+
+def test_login_has_one_main_button_at_a_time(env):
+    at = login_view()
+    main = lambda: [b.key for b in at.button if b.proto.type == "primary"]  # noqa: E731
+    assert main() == ["send_code"]
+    at.text_input(key="login_email").set_value("a@example.com").run()  # the code box shows too
+    assert main() == ["send_code"]
+    at.button(key="send_code").click().run()
+    assert main() == ["verify_code"]
 
 
 def test_resend_is_blocked_for_a_minute(env):

@@ -32,8 +32,8 @@ except ModuleNotFoundError:
 
 from datetime import date  # noqa: E402
 
-from conifer_harness import charts, idle, landing, services, tables, theme  # noqa: E402
-from conifer_harness.landing_charts import hero_art, page_image, spread_chart  # noqa: E402
+from conifer_harness import charts, idle, landing, playground, services, tables, theme  # noqa: E402
+from conifer_harness.landing_charts import hero_art, mix_chart, page_image  # noqa: E402
 
 CAS_IMAGE_DIR = Path(__file__).parent / "static" / "cas"
 from conifer_harness.analysis import (  # noqa: E402
@@ -41,8 +41,8 @@ from conifer_harness.analysis import (  # noqa: E402
     PERCENTILE_ROWS,
     TABLE_HORIZONS,
     AnalysisError,
+    PortfolioAnalysis,
     Report,
-    analyse,
     analyse_portfolio,
     compare_portfolios,
 )
@@ -139,14 +139,17 @@ def my_seed() -> int:
 
 # -- landing and login ----------------------------------------------------------------------------
 def login_box() -> None:
-    st.subheader("Log in")
+    st.header("Log in", anchor=False)
     if SS.get("flash"):
         st.info(SS.pop("flash"))
     email = st.text_input("Email", key="login_email", placeholder="you@example.com")
     sent_at = SS.get("code_sent_at", 0.0)
     wait = int(RESEND_COOLDOWN - (time.time() - sent_at))
     label = "Send code" if not sent_at else ("Resend code" if wait <= 0 else f"Resend code in {wait}s")
-    if st.button(label, disabled=0 < wait <= RESEND_COOLDOWN and bool(sent_at), key="send_code"):
+    # One main button at a time: sending the code, then logging in with it.
+    send_type, verify_type = ("secondary", "primary") if sent_at else ("primary", "secondary")
+    waiting = 0 < wait <= RESEND_COOLDOWN and bool(sent_at)
+    if st.button(label, disabled=waiting, type=send_type, key="send_code"):
         try:
             services.auth().send_code(email)
             SS["code_sent_at"], SS["code_email"] = time.time(), email.strip().lower()
@@ -161,7 +164,7 @@ def login_box() -> None:
     # sending another one. Supabase still checks every code.
     if email.strip() or SS.get("code_email"):
         code = st.text_input("6-digit code", key="login_code", max_chars=6)
-        if st.button("Log in", type="primary", key="verify_code"):
+        if st.button("Log in", type=verify_type, key="verify_code"):
             try:
                 session = services.auth().verify_code(email.strip().lower() or SS["code_email"], code)
             except AuthError as exc:
@@ -215,14 +218,19 @@ def show_view(view: str) -> None:
 
 
 def login_page() -> None:
-    with st.container(key="landing"):
-        st.markdown(theme.BRAND, unsafe_allow_html=True)
-        left, _ = st.columns([2, 3])
-        with left:
-            login_box()
+    with st.container(key="login"):
+        with st.container(
+            key="login_masthead",
+            horizontal=True,
+            horizontal_alignment="distribute",
+            vertical_alignment="center",
+        ):
+            st.markdown(theme.BRAND, unsafe_allow_html=True, width="content")
             st.button(
                 "Back to the home page", key="back", type="tertiary", on_click=show_view, args=("home",)
             )
+        with st.container(key="login_card"):
+            login_box()
 
 
 def count(event: str, tags: LinkTags) -> None:
@@ -289,50 +297,112 @@ def sample_dialog() -> None:
 
 
 @st.cache_resource(ttl=24 * 3600, show_spinner=False)
-def _spread_report(day: str) -> Report:
-    """1 to 5 of the slider's holdings in equal parts, all on the same days and seed."""
-    isins = [isin for isin, _ in landing.SPREAD_HOLDINGS]
-    steps = [(str(n), {i: 1 / n for i in isins[:n]}) for n in range(1, len(isins) + 1)]
-    return analyse(steps, services.prices(), seed=landing.SAMPLE_SEED, risk_free=services.risk_free().rate)
+def _mix_prices(day: str) -> playground.MixPrices:
+    return playground.load(landing.MIX_HOLDINGS, services.prices(), date.fromisoformat(day))
 
 
-def spread_report(day: str) -> Report | None:
+@st.cache_resource(ttl=24 * 3600, max_entries=300, show_spinner=False)
+def _mix_analysis(day: str, mix: tuple[int, ...]) -> PortfolioAnalysis:
+    return playground.analyse_mix(
+        landing.MIX_HOLDINGS, mix, _mix_prices(day), landing.SAMPLE_SEED, services.risk_free().rate
+    )
+
+
+def mix_ready(day: str) -> bool:
     try:
-        report = _spread_report(day)
+        _mix_analysis(day, landing.MIX_START)
     except Exception:  # noqa: BLE001  (the landing page must load even if prices can't be read)
-        return None
-    # A step with a holding left out would be mislabelled, so then the section isn't shown at all.
-    return None if any(a.excluded for a in report.portfolios) else report
+        return False
+    return True
+
+
+def mix_swap(old: int) -> None:
+    SS["mix"] = [SS[f"mix_{old}"] if k == old else k for k in SS["mix"]]
+
+
+def mix_remove(old: int) -> None:
+    if len(SS["mix"]) > 1:
+        SS["mix"] = [k for k in SS["mix"] if k != old]
+
+
+def mix_add() -> None:
+    new = SS["mix_add"]
+    if new is not None and new not in SS["mix"] and len(SS["mix"]) < landing.MIX_MAX:
+        SS["mix"] = [*SS["mix"], new]
+    SS["mix_add"] = None
+
+
+def mix_reset() -> None:
+    SS["mix"] = list(landing.MIX_START)
+
+
+def mix_controls(offered: list[int]) -> None:
+    """One row per holding: pick another to swap it, or remove it. Widgets are keyed by position in
+    the list, never by ISIN, because keys can be read in the page."""
+    mix = SS["mix"]
+    spare = [k for k in offered if k not in mix]
+
+    def label(k: int) -> str:
+        return landing.MIX_HOLDINGS[k].label
+
+    share = f"{100 / len(mix):.3g}%"
+    st.markdown(f"**{len(mix)} holdings, {share} each**" if len(mix) > 1 else "**1 holding, 100%**")
+    for k in mix:
+        with st.container(key=f"mixrow_{k}", horizontal=True, vertical_alignment="center"):
+            choices = [x for x in offered if x == k or x in spare]
+            st.selectbox(
+                f"Swap {label(k)}", choices, index=choices.index(k), format_func=label, key=f"mix_{k}",
+                label_visibility="collapsed", on_change=mix_swap, args=(k,),
+            )  # fmt: skip
+            st.button(
+                f"Remove {label(k)}", icon=":material/close:", key=f"mix_remove_{k}",
+                help=f"Remove {label(k)}", type="tertiary", disabled=len(mix) == 1,
+                on_click=mix_remove, args=(k,),
+            )  # fmt: skip
+    full = len(mix) >= landing.MIX_MAX
+    st.selectbox(
+        "Add a holding", spare, index=None, format_func=label, key="mix_add", disabled=full,
+        placeholder=f"{landing.MIX_MAX} is the most you can add" if full else "Add a holding",
+        label_visibility="collapsed", on_change=mix_add,
+    )  # fmt: skip
+    st.button("Start again", key="mix_reset", on_click=mix_reset, disabled=set(mix) == set(landing.MIX_START))
 
 
 @st.fragment
-def spread_panel(report: Report) -> None:
-    """Only this panel reruns when the slider moves, so it answers quickly."""
-    names = [name for _, name in landing.SPREAD_HOLDINGS]
+def mix_panel(day: str) -> None:
+    """Only this panel reruns when the portfolio changes, so it answers quickly."""
+    SS.setdefault("mix", list(landing.MIX_START))
+    mix = tuple(sorted(SS["mix"]))
+    changed = mix != tuple(sorted(landing.MIX_START))
+    mine, start = _mix_analysis(day, mix), _mix_analysis(day, landing.MIX_START)
+
+    def outcomes(a: PortfolioAnalysis) -> list[tuple[str, str]]:
+        ends = a.horizons[DEFAULT_HORIZON]
+        return [(name, f"{ends[name]:+.0%}") for name in ("Bottom 10%", "Median", "Top 10%")]
+
+    def scores(a: PortfolioAnalysis) -> list[tuple[str, str]]:
+        return [(k.capitalize(), f"{a.diversification[k]:.0f}") for k in ("spread", "independence", "offset")]
+
+    def show(figures) -> None:
+        before = [value for _, value in figures(start)] if changed else None
+        st.markdown(theme.figures(figures(mine), before), unsafe_allow_html=True)
+
     with st.container(key="panel"):
         controls, chart = st.columns([4, 7])
         with controls.container(key="panel_controls"):
-            n = st.select_slider(
-                "How many holdings?", options=range(1, len(names) + 1), value=len(names), key="spread_n"
-            )
-            st.markdown(theme.holdings(names, n), unsafe_allow_html=True)
-            d = report.portfolios[n - 1].diversification
-            scores = [(k.capitalize(), f"{d[k]:.0f}") for k in ("spread", "independence", "offset")]
-            st.markdown(theme.figures(scores), unsafe_allow_html=True)
-            st.caption("Scores from 0 to 100. Higher means better diversified.")
+            mix_controls(_mix_prices(day).offered)
         with chart.container(key="panel_chart"):
-            ends = report.portfolios[n - 1].horizons[report.horizon_months]
-            figures = [(label, f"{ends[label]:+.0%}") for label in ("Bottom 10%", "Median", "Top 10%")]
-            st.markdown(theme.figures(figures), unsafe_allow_html=True)
+            show(outcomes)
             st.plotly_chart(
-                spread_chart(report, n), use_container_width=True, key="spread_chart",
+                mix_chart(mine, start if changed else None), use_container_width=True, key="mix_chart",
                 config={"displayModeBar": False},
             )  # fmt: skip
             st.caption(
-                ("Shaded: 8 in 10 simulated outcomes. " if n == 1 else
-                 "Shaded: 8 in 10 simulated outcomes. Dashed: the same for the bank stock alone. ")
-                + "Equal parts of real funds and stocks, shown by kind. Not a forecast or a recommendation."
-            )  # fmt: skip
+                "Shaded: 8 in 10 simulated outcomes over 12 months."
+                + (" Dashed: the same for the starting portfolio." if changed else "")
+            )
+            show(scores)
+            st.caption("Scores from 0 to 100. Higher means better diversified.")
 
 
 def privacy_details() -> None:
@@ -387,15 +457,16 @@ def landing_page() -> None:
                 theme.paragraph("Analysis only, not investment advice.", "cw-note"), unsafe_allow_html=True
             )
 
-        spread = st.empty()
+        mix = st.empty()
         with st.container(key="sec_pdf"):
             page, words = st.columns([6, 5], gap="large", vertical_alignment="center")
             pdf_page = page.empty()
             with words:
-                st.header(landing.PDF_TITLE, anchor=False)
-                for title, text in landing.PDF_POINTS:
+                st.header(landing.INSIGHTS_TITLE, anchor=False)
+                for title, text in landing.INSIGHTS:
                     st.markdown(f"#### {title}")
                     st.markdown(theme.paragraph(text, "cw-read"), unsafe_allow_html=True)
+                st.markdown(theme.paragraph(landing.INSIGHTS_CLOSE, "cw-read"), unsafe_allow_html=True)
                 if st.button("Open the full sample report", key="sample_pdf"):
                     count(SAMPLE, tags)
                     sample_dialog()
@@ -437,13 +508,12 @@ def landing_page() -> None:
             )
             with pdf_page.container(key="pdf_page"):
                 st.image(_first_page(today), use_container_width=True)
-                st.caption("Page 1 of the sample report. Both portfolios are randomly generated.")
-        steps = spread_report(today)
-        if steps is not None:
-            with spread.container(key="sec_spread"):
-                st.header(landing.SPREAD_TITLE, anchor=False)
-                st.markdown(theme.paragraph(landing.SPREAD_TEXT, "cw-read"), unsafe_allow_html=True)
-                spread_panel(steps)
+                st.caption(landing.REPORT_CAPTION)
+        if mix_ready(today):
+            with mix.container(key="sec_mix"):
+                st.header(landing.MIX_TITLE, anchor=False)
+                st.markdown(theme.paragraph(landing.MIX_TEXT, "cw-read"), unsafe_allow_html=True)
+                mix_panel(today)
         dates = price_dates(today)
         with footer.container():
             for icon, line in landing.footer_rows(services.risk_free().describe(), *(dates or (None, None))):
@@ -462,7 +532,7 @@ def clients_page() -> None:
     st.caption("Clients are kept by nickname only. Don't enter real names, PAN, email or phone numbers.")
     with st.form("add_client", clear_on_submit=True):
         nickname = st.text_input("New client nickname", max_chars=40)
-        if st.form_submit_button("Add client"):
+        if st.form_submit_button("Add client", type="primary"):
             try:
                 store().add_client(nickname)
                 st.success(f"Added {nickname.strip()}.")
@@ -1109,7 +1179,7 @@ else:
     with st.sidebar:
         st.markdown(theme.BRAND, unsafe_allow_html=True)
         st.caption(f"Logged in as {SS['session'].email}")
-        choice = st.radio("Page", list(PAGES), key="page")
+        choice = st.radio("Page", list(PAGES), key="page", width="stretch")
         if st.button("Log out"):
             log_out("You're logged out.")
             st.rerun()

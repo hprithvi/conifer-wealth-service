@@ -1,4 +1,4 @@
-# Conifer look: evergreen and lime on the landing page, clean white everywhere else.
+# Conifer look: evergreen and lime on the landing page, login and sidebar, white pages.
 # Lives at the repo root: harness/run.sh starts Streamlit from here, and Streamlit Community
 # Cloud reads .streamlit/config.toml from the repository root. Keep in step with
 # harness/conifer_harness/theme.py.
@@ -28,8 +28,12 @@ style = "normal"
 weight = "400 700"
 
 [theme.sidebar]
-backgroundColor = "#F1F5F2"
-secondaryBackgroundColor = "#FFFFFF"
+backgroundColor = "#0C3B2C"
+secondaryBackgroundColor = "#164A39"
+textColor = "#F3F8F1"
+linkColor = "#D5E5DB"
+primaryColor = "#CBF15B"
+borderColor = "#5F8575"
 
 [server]
 enableStaticServing = true  # harness/static

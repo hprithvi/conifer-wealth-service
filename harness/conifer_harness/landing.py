@@ -6,6 +6,8 @@ tests/test_landing.py.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 SAMPLE_SEED = 20261222  # fixes both the random portfolios and their simulated futures
 SAMPLE_CLIENT = "Sample client"
 SAMPLE_LABELS = ("Portfolio A", "Portfolio B")  # series names in the sample's tables and charts
@@ -63,43 +65,78 @@ HEADLINE = "Ten good investments can still fall together."
 # The line under the headline, for each audience. Keep every claim to what the app does today:
 # reports carry no adviser or distributor branding.
 LEDES = {
-    "adviser": "Upload a client's CAS. See which holdings move together, what the next 12 months could "
-    "look like, and how your model compares.",
-    "distributor": "Upload a client's CAS. See their funds, ETFs and stocks as one portfolio, how "
-    "diversified it really is, and what the next 12 months could look like.",
+    "adviser": "See which of a client's holdings move together, what the next 12 months could look like, "
+    "and how your model compares. Then use what you learn your own way.",
+    "distributor": "See a client's funds, ETFs and stocks as one portfolio: how diversified it really is, "
+    "and what the next 12 months could look like. Then use what you learn your own way.",
 }
 
-SPREAD_TITLE = "Five holdings or one bet?"
-SPREAD_TEXT = (
-    "Change the number of holdings and watch the range of possible outcomes move. What matters isn't how "
-    "many there are, but whether they move together."
+MIX_TITLE = "What does each holding really add?"
+MIX_TEXT = (
+    "Take out the gold, swap a stock or add a pharma one. See how the range of possible outcomes and "
+    "the diversification scores respond."
 )
-# The slider's portfolio: 1 to 5 of these in equal parts, in this order. Shown by kind, not by name,
-# so the page never seems to recommend or criticise a particular fund or stock.
-SPREAD_HOLDINGS = [
-    ("INE040A01034", "Bank stock"),
-    ("INF109K016L0", "Large cap fund"),
-    ("INF200K01T51", "Small cap fund"),
-    ("INF247L01AH0", "US index fund"),
-    ("INF179KC1981", "Gold ETF"),
-]
+MIX_MAX = 8
 
-PDF_TITLE = "What you hand the client"
-PDF_POINTS = [
-    ("How the holdings move together", "A correlation grid and three scores from 0 to 100."),
-    ("The range of outcomes", "Bottom 10%, median and top 10% over 6 and 12 months, not a single guess."),
+
+class MixHolding(NamedTuple):
+    isin: str  # never sent to the page: it would give the real name away
+    name: str
+    kind: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} \u00b7 {self.kind}"
+
+
+# What visitors can put in the try-it-yourself portfolio. The names are made up, so the page never
+# names, recommends or criticises a real product. Keep them good-humoured.
+MIX_HOLDINGS = [
+    MixHolding("INE040A01034", "Big Blue Bank", "Bank stock"),
+    MixHolding("INF109K016L0", "Usual Suspects", "Large cap fund"),
+    MixHolding("INF200K01T51", "Small Fry", "Small cap fund"),
+    MixHolding("INF247L01AH0", "Uncle Sam 500", "US index fund"),
+    MixHolding("INF179KC1981", "Grandma's Locker", "Gold ETF"),
+    MixHolding("INE002A01018", "Dependable Industries", "Conglomerate"),
+    MixHolding("INE009A01021", "Infinite Systems", "IT stock"),
+    MixHolding("INE467B01029", "Tea & Coffee Services", "IT stock"),
+    MixHolding("INE044A01036", "Sunny Side Up", "Pharma stock"),
+    MixHolding("INE030A01027", "Soap Opera", "FMCG stock"),
+    MixHolding("INE585B01010", "Small Car, Big Family", "Auto stock"),
+    MixHolding("INE213A01029", "Drill Sergeant", "Energy stock"),
+    MixHolding("INE397D01024", "Can You Hear Me", "Telecom stock"),
+    MixHolding("INE280A01028", "Watches & Bangles", "Jewellery stock"),
+    MixHolding("INF879O01027", "Patient Owl", "Flexi cap fund"),
+    MixHolding("INF740KA1MG9", "Almost Famous 50", "Index fund"),
+    MixHolding("INF277K019Y3", "Bit of Everything", "Multi asset fund"),
+    MixHolding("INF204KB14I2", "Top Fifty Buzz", "Index ETF"),
+]
+MIX_START = (0, 1, 2, 3, 4)  # positions in MIX_HOLDINGS
+
+INSIGHTS_TITLE = "What you'll know about the portfolio"
+INSIGHTS = [
     (
-        "Current against model",
+        "Which holdings are really the same bet",
+        "See what moves together, with three diversification scores from 0 to 100.",
+    ),
+    (
+        "How wide the range of outcomes is",
+        "Bottom 10%, median and top 10% over 6 and 12 months, not a single guess.",
+    ),
+    (
+        "What your model would change",
         "Both portfolios on the same prices and dates, with the better figures marked.",
     ),
 ]
+INSIGHTS_CLOSE = "The report is yours. Share it, talk it through, or keep it for your own prep."
+REPORT_CAPTION = "Page 1 of a sample of your report. Both portfolios are randomly generated."
 
-STEPS_TITLE = "From CAS to PDF in three steps"
+STEPS_TITLE = "From holdings to insight in three steps"
 STEPS = [
     ("Upload the statements", "CAMS+KFintech for mutual funds, NSDL or CDSL for the demat account. A fund in "
      "both is counted once."),
     ("Confirm the holdings", "Check what was read, and leave out anything you don't want analysed."),
-    ("Download the report", "On its own, or next to a model portfolio you've built."),
+    ("See what stands out", "Look at the portfolio on its own, or next to a model you've built."),
 ]  # fmt: skip
 
 PRIVACY_TITLE = "We never store the CAS"

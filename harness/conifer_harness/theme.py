@@ -1,17 +1,18 @@
-"""Conifer's look for the Streamlit app: evergreen and lime on the landing page, clean white
-elsewhere, set in Bricolage Grotesque.
+"""Conifer's look for the Streamlit app: evergreen and lime on the landing page, the login
+page and the sidebar, clean white where the work happens, set in Bricolage Grotesque.
 
 The base theme and the font are in .streamlit/config.toml at the repository root; this adds the
-palette names and a small CSS layer.
+palette names, a small CSS layer, and the same font as files for the PDF report and its charts.
 """
 
 from __future__ import annotations
 
 import html
+from pathlib import Path
 
 GREEN = "#0F7B57"  # marks: the current / single portfolio, ticks, accents
 GREEN_DARK = "#0B5C41"  # primary buttons and links
-FIELD = "#0C3B2C"  # the landing page's evergreen sections
+FIELD = "#0C3B2C"  # evergreen: landing page sections, the login page and the sidebar
 LIME = "#CBF15B"  # the accent on evergreen: buttons and the median line
 ON_FIELD = "#F3F8F1"
 ON_FIELD_SOFT = "#D5E5DB"
@@ -20,6 +21,15 @@ PANEL = "#F1F5F2"
 RULE = "#D9E2DC"
 MUTED = "#4A5550"
 TEXT = "#101513"
+
+# Regular and bold cut from static/fonts/bricolage-grotesque.woff2: the PDF and matplotlib can't read
+# a variable web font.
+FONT = "Bricolage Grotesque"
+_FONTS = Path(__file__).resolve().parents[1] / "static" / "fonts"
+FONT_FILES = {
+    "": _FONTS / "bricolage-grotesque-400.ttf",
+    "B": _FONTS / "bricolage-grotesque-700.ttf",
+}
 
 CSS = f"""
 <style>
@@ -31,6 +41,47 @@ a, [data-testid="stMarkdownContainer"] a {{ color: {GREEN_DARK}; text-underline-
 [role="tablist"] {{ gap: 24px !important; overflow-x: auto; scrollbar-width: none; }}
 [data-testid="stTab"][aria-selected="true"] p, [data-testid="stExpander"] summary p {{ font-weight: 600; }}
 .cw-brand {{ font-weight: 700; font-size: 1.45rem; letter-spacing: -0.03em; }}
+button[kind^="primary"]:where(:not(:disabled)):hover {{
+  background: {FIELD}; border-color: {FIELD};
+}}
+
+/* logged in: an evergreen sidebar (its colours are in config.toml) beside white pages */
+[data-testid="stMainBlockContainer"] {{ padding-top: 3.5rem; }}
+[data-testid="stSidebar"] .cw-brand {{ font-size: 1.7rem; }}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] :is(p, a) {{
+  color: {ON_FIELD_SOFT}; overflow-wrap: anywhere;
+}}
+[data-testid="stSidebar"] [role="radiogroup"] {{ gap: 2px; }}
+[data-testid="stSidebar"] [role="radiogroup"] label {{
+  width: 100%; margin: 0; padding: 0.5rem 0.8rem; border-radius: 10px;
+}}
+/* the filled row marks the current page, so the radio circle isn't needed */
+[data-testid="stSidebar"] [role="radiogroup"] label > div > div:first-child:not([data-testid]) {{
+  display: none;
+}}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {{ background: rgba(243, 248, 241, 0.1); }}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {{ background: {LIME}; }}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p {{
+  color: {FIELD}; font-weight: 600;
+}}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:focus-visible) {{
+  outline: 3px solid {ON_FIELD}; outline-offset: 2px;
+}}
+
+/* login: the whole window in evergreen, with the form on a white card */
+.stApp:has(.st-key-login) {{ background: {FIELD}; }}
+.stApp:has(.st-key-login) [data-testid="stHeader"] {{ background: transparent; pointer-events: none; }}
+[data-testid="stMainBlockContainer"]:has(.st-key-login) {{ padding-top: 0; }}
+.st-key-login {{ max-width: 1160px; margin: -1rem auto 0; padding-top: 1.4rem; }}
+.st-key-login_masthead .cw-brand {{ color: {ON_FIELD}; margin-bottom: 1rem; }}
+.st-key-back button, .st-key-back button p {{ color: {ON_FIELD}; }}
+.st-key-back button:hover p {{ color: {LIME}; }}
+.st-key-back button:focus-visible {{ outline: 3px solid {LIME}; outline-offset: 3px; }}
+.st-key-login_card {{
+  width: 100%; max-width: 420px; margin: clamp(1.5rem, 10vh, 6rem) auto 2rem; padding: 2rem;
+  background: #FFFFFF; border-radius: 24px;
+}}
+.st-key-login_card h2 {{ font-size: 2.4rem; line-height: 1.05; padding: 0 0 1rem; }}
 
 /* landing page: a centred column, with evergreen sections that run to the window's edges */
 [data-testid="stMain"]:has(.st-key-landing) {{ overflow-x: clip; }}
@@ -87,13 +138,16 @@ a, [data-testid="stMarkdownContainer"] a {{ color: {GREEN_DARK}; text-underline-
 .cw-read {{ font-size: 1.15rem; line-height: 1.55; color: {MUTED}; max-width: 38em; }}
 .st-key-panel {{ background: {PANEL}; border-radius: 24px; padding: 1.5rem; margin-top: 1rem; }}
 .st-key-panel_controls, .st-key-panel_chart {{ background: #FFFFFF; border-radius: 16px; padding: 1.4rem; }}
-.cw-hold {{ display: grid; grid-template-columns: 8.6rem 1fr 2.6rem; align-items: center; padding: 6px 0; }}
-.cw-hold i {{ display: block; height: 8px; border-radius: 8px; background: {GREEN}; }}
-.cw-hold b {{ text-align: right; }}
-.cw-hold.off {{ color: #7A857F; }}
+[class*="st-key-mixrow_"] {{ flex-wrap: nowrap; gap: 0.4rem; }}
+[class*="st-key-mixrow_"] > :first-child {{ min-width: 0; }}
+/* the remove button shows only its cross, but still says which holding to a screen reader */
+[class*="st-key-mix_remove_"] button [data-testid="stMarkdownContainer"] {{
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}}
 .cw-figs {{ margin: 0.5rem 0; display: flex; flex-wrap: wrap; gap: 0.6rem 2.2rem; }}
 .cw-figs span {{ display: block; font-size: 0.88rem; color: {MUTED}; }}
 .cw-figs b {{ font-size: 2rem; line-height: 1.1; letter-spacing: -0.04em; }}
+.cw-figs em {{ display: block; font-size: 0.88rem; font-style: normal; color: {MUTED}; }}
 .st-key-pdf_page img {{ border-radius: 6px; box-shadow: 0 12px 40px rgba(12, 59, 44, 0.18); }}
 .st-key-pdf_page {{ background: {PANEL}; border-radius: 24px; padding: clamp(1rem, 4vw, 3rem); }}
 .cw-names {{ font-size: 1.6rem !important; font-weight: 600; letter-spacing: -0.03em; color: {GREEN}; }}
@@ -172,20 +226,13 @@ BRAND = '<div class="cw-brand">Conifer</div>'
 EMPTY_ART = '<div class="cw-art"></div>'  # holds the drawing's place until prices are read
 
 
-def holdings(names: list[str], n: int) -> str:
-    """The slider's holdings: the first n in equal parts, the rest greyed out."""
-    rows = []
-    for k, name in enumerate(names):
-        share = 1 / n if k < n else 0
-        rows.append(
-            f'<div class="cw-hold{"" if share else " off"}"><span>{html.escape(name)}</span>'
-            f'<span><i style="width:{share:.0%}"></i></span><b>{f"{share:.0%}" if share else "–"}</b></div>'
-        )
-    return "".join(rows)
-
-
-def figures(items: list[tuple[str, str]]) -> str:
-    cells = "".join(f"<div><span>{html.escape(k)}</span><b>{html.escape(v)}</b></div>" for k, v in items)
+def figures(items: list[tuple[str, str]], before: list[str] | None = None) -> str:
+    """Labelled figures, each with what it was before when that is given."""
+    was = [f"<em>was {html.escape(b)}</em>" for b in before] if before else [""] * len(items)
+    cells = "".join(
+        f"<div><span>{html.escape(k)}</span><b>{html.escape(v)}</b>{w}</div>"
+        for (k, v), w in zip(items, was, strict=True)
+    )
     return f'<div class="cw-figs">{cells}</div>'
 
 

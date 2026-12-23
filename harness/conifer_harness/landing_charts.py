@@ -1,5 +1,5 @@
 """Pictures drawn only for the landing page: the sample's possible outcomes across the first screen,
-the slider's chart, and the first page of the sample PDF."""
+the try-it-yourself chart, and the first page of the sample PDF."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import io
 import numpy as np
 import plotly.graph_objects as go
 
-from conifer_harness.analysis import Report
-from conifer_harness.charts import COLORS_UI, TRADING_DAYS_PER_MONTH, _rgba
+from conifer_harness.analysis import PortfolioAnalysis, Report
+from conifer_harness.charts import COLORS, TRADING_DAYS_PER_MONTH, _rgba
 from conifer_harness.theme import LIME, MUTED, RULE
 
 CLEAR = "rgba(0,0,0,0)"
@@ -58,16 +58,17 @@ def hero_art(report: Report, paths: int = 14) -> str:
     return f'<div class="cw-art"><img alt="" src="data:image/svg+xml;base64,{data}">{labels}</div>'
 
 
-def spread_chart(report: Report, n: int) -> go.Figure:
-    """The range of outcomes for the first n holdings, with one holding's range dashed behind it. Every
-    step uses the same axis, so the band visibly widens or narrows."""
-    fan, one, green = report.portfolios[n - 1].fan, report.portfolios[0].fan, COLORS_UI[0]
+def mix_chart(mine: PortfolioAnalysis, start: PortfolioAnalysis | None) -> go.Figure:
+    """The range of outcomes for the visitor's portfolio, with the starting portfolio's range dashed
+    behind it (None while they are the same)."""
+    fan, green = mine.fan, COLORS[0]
+    fans = [fan] if start is None else [fan, start.fan]
     x = np.arange(len(fan.bands[50])) / TRADING_DAYS_PER_MONTH
     fig = go.Figure()
-    if n > 1:
+    if start is not None:
         for k in (90, 10):
             fig.add_scatter(
-                x=x, y=one.bands[k] * 100, mode="lines", hoverinfo="skip",
+                x=x, y=start.fan.bands[k] * 100, mode="lines", hoverinfo="skip",
                 line={"color": MUTED, "width": 1.5, "dash": "dash"},
             )  # fmt: skip
     hover = "%{y:+.1f}%"
@@ -82,8 +83,8 @@ def spread_chart(report: Report, n: int) -> go.Figure:
         hovertemplate=hover,
     )  # fmt: skip
     fig.add_hline(y=0, line_color=MUTED, line_width=1)
-    lows = [a.fan.bands[10].min() * 100 for a in report.portfolios]
-    highs = [a.fan.bands[90].max() * 100 for a in report.portfolios]
+    lows = [f.bands[10].min() * 100 for f in fans]
+    highs = [f.bands[90].max() * 100 for f in fans]
     pad = (max(highs) - min(lows)) * 0.06
     fig.update_layout(
         height=330,

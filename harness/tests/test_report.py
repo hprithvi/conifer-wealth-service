@@ -1,5 +1,7 @@
+import re
 import zlib
 
+import pypdfium2
 import pytest
 
 from conifer_harness.analysis import analyse_portfolio, compare_portfolios
@@ -30,8 +32,18 @@ def ctx(prices, titles):
     )
 
 
+def pages_of(pdf: bytes) -> list[str]:
+    """Each page's words, as a PDF reader sees them, with line breaks as spaces."""
+    return [" ".join(p.get_textpage().get_text_range().split()) for p in pypdfium2.PdfDocument(pdf)]
+
+
 def text_of(pdf: bytes) -> str:
-    return pdf.decode("latin-1").replace("\\(", "(").replace("\\)", ")")
+    return " ".join(pages_of(pdf))
+
+
+def source_of(pdf: bytes) -> str:
+    """The uncompressed PDF's own instructions: fills, links, images, fonts."""
+    return pdf.decode("latin-1")
 
 
 @pytest.fixture
@@ -92,7 +104,7 @@ def test_seed_is_not_printed(comparison):
 def test_model_wins_are_highlighted(comparison):
     _, pdf = comparison
     fill = " ".join(f"{c / 255:.4f}".rstrip("0").rstrip(".") for c in BETTER_FILL)  # as fpdf writes it
-    assert text_of(pdf).count(f"{fill} rg") >= 1
+    assert source_of(pdf).count(f"{fill} rg") >= 1
 
 
 def test_single_portfolio_report_has_no_comparison(single):
@@ -101,7 +113,7 @@ def test_single_portfolio_report_has_no_comparison(single):
     assert in_order(t, SECTIONS + ["What these measures mean"])
     assert "5. Comparison" not in t and "Model" not in t
     assert "6 months" in t and "12 months" in t and "3 months" not in t
-    assert t.count("/Subtype /Image") >= 6  # donut, gauge, correlation, fan, histogram, bars
+    assert source_of(pdf).count("/Subtype /Image") >= 6  # donut, gauge, correlation, fan, histogram, bars
 
 
 def test_correlation_left_out_above_six_holdings():
@@ -116,8 +128,14 @@ def test_correlation_left_out_above_six_holdings():
 
 def test_disclaimer_on_every_page(comparison):
     _, pdf = comparison
-    pages = text_of(pdf).count("/Type /Page\n")
-    assert pages >= 4 and text_of(pdf).count(DISCLAIMER) >= pages
+    pages = pages_of(pdf)
+    assert len(pages) >= 4 and all(DISCLAIMER in p for p in pages)
+
+
+def test_report_uses_only_the_apps_font(comparison):
+    _, pdf = comparison
+    fonts = set(re.findall(r"/BaseFont /(\S+)", source_of(pdf)))
+    assert fonts and all("BricolageGrotesque" in f for f in fonts), fonts
 
 
 def test_compressed_pdf_is_valid(prices):
@@ -134,5 +152,4 @@ def test_latin1_replaces_symbols():
 
 def test_metric_names_link_to_the_glossary(comparison):
     _, pdf = comparison
-    t = text_of(pdf)
-    assert t.count("/Subtype /Link") >= 10  # every measure row, return row and glance row
+    assert source_of(pdf).count("/Subtype /Link") >= 10  # every measure row, return row and glance row
