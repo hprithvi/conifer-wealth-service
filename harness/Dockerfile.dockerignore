@@ -1,0 +1,13 @@
+# Send only what the harness image needs; everything else (including .env) is left out.
+*
+!backend/pyproject.toml
+!backend/conifer
+!harness
+!.streamlit/config.toml
+harness/tests
+**/.env
+**/.env.*
+**/secrets.toml
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache

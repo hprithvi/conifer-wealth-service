@@ -1,0 +1,16 @@
+# Keep secrets, local envs, caches and tests out of the build context.
+.env
+.env.*
+**/.env
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+tests
+Dockerfile
+.dockerignore

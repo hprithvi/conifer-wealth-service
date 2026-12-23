@@ -1,0 +1,18 @@
+# Local run of the Conifer API and the Streamlit test harness (the UI). Reads configuration from the repo's .env file
+# (copy .env.example first). Postgres and Supabase stay external.
+services:
+  api:
+    build: ./backend
+    env_file: .env
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  harness:
+    build:
+      context: .
+      dockerfile: harness/Dockerfile
+    env_file: .env
+    ports:
+      - "127.0.0.1:8501:8501"
+    restart: unless-stopped

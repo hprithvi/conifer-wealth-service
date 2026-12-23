@@ -71,6 +71,21 @@ npm test
 
 Login needs a Supabase project configured as described in `docs/auth-setup.md`.
 
+### Running in Docker
+
+Needs Docker Desktop (or Docker Engine) running.
+
+```bash
+cp .env.example .env         # fill in real values; never commit .env
+docker compose up --build    # API on http://localhost:8000, Streamlit harness on http://localhost:8501
+curl localhost:8000/health   # {"status":"ok",...}
+docker compose down          # stop
+```
+
+The images run as a non-root user and read their configuration from `.env`, so no secrets are
+baked in; the `.dockerignore` files keep `.env`, tests and virtualenvs out of the builds. The
+harness also needs `PRICES_DATABASE_URL` set. The React app in `frontend/` is not containerised.
+
 ## Quality and security rules
 
 - **No secrets in the repo.** Configuration comes from environment variables (see
