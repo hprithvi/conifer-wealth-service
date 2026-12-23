@@ -22,7 +22,7 @@ from conifer_harness.supa import EMAIL, _key_headers
 log = logging.getLogger(__name__)
 
 AUDIENCES = ("adviser", "distributor")
-ROLES = {"adviser": "Fee-only adviser", "distributor": "Mutual fund distributor", "other": "Something else"}
+ROLES = {"adviser": "Investment adviser", "distributor": "Mutual fund distributor", "other": "Something else"}
 VIEWED, SAMPLE, CLICKED, SENT = (
     "page_view",
     "sample_report_viewed",
