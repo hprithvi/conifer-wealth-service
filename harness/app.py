@@ -54,7 +54,8 @@ from conifer_harness.supa import AuthError  # noqa: E402
 RESEND_COOLDOWN = 60
 SS = st.session_state
 
-st.set_page_config(page_title="Conifer Wealth", page_icon="🌲", layout="wide")
+FAVICON = Path(__file__).resolve().parent / "static" / "favicon.png"  # drawn in favicon.svg
+st.set_page_config(page_title="Conifer Wealth", page_icon=str(FAVICON), layout="wide")
 st.markdown(theme.CSS, unsafe_allow_html=True)
 
 
