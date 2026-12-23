@@ -10,6 +10,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from conifer_harness import cas_flow, landing, services
+from conifer_harness.logins import Login, Logins
 from conifer_harness.prices import FramePrices
 from conifer_harness.rates import RiskFreeRate
 from conifer_harness.store import PortfolioStore
@@ -25,6 +26,8 @@ APP = str(Path(__file__).parents[1] / "app.py")
 def env(monkeypatch, prices, master):
     db, auth = FakeDb(), FakeAuth()
     monkeypatch.setattr(services, "auth", lambda: auth)
+    kept = Logins()
+    monkeypatch.setattr(services, "logins", lambda: kept)
     # Made-up prices for the landing page's short list too; the first five columns stay the same.
     every = list(dict.fromkeys([*ISINS, *(h.isin for h in landing.MIX_HOLDINGS)]))
     prices = FramePrices(synthetic_closes(every), list(prices.listings.values()), prices.aliases)
@@ -58,8 +61,9 @@ def on_login(at) -> bool:
 
 def logged_in(email="test-adviser-1@example.com", route=None, **state) -> AppTest:
     at = app()
-    at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-" + email, email)
-    at.session_state["last_active"] = time.time()
+    at.session_state["login_id"] = services.logins().start(
+        Session("at", "rt", time.time() + 3600, "uid-" + email, email), time.time(), 3600
+    )
     if route:
         at.session_state["route"] = route
     for key, value in state.items():
@@ -277,8 +281,9 @@ def test_resend_is_blocked_for_a_minute(env):
 def test_idle_session_is_logged_out(env):
     _, auth = env
     at = app()
-    at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-x", "x@example.com")
-    at.session_state["last_active"] = time.time() - 4000
+    at.session_state["login_id"] = services.logins().start(
+        Session("at", "rt", time.time() + 3600, "uid-x", "x@example.com"), time.time() - 4000, 3600
+    )
     at.run()
     assert on_login(at)
     assert "inactivity" in texts(at)
@@ -720,8 +725,9 @@ def clock(env, monkeypatch):
 
 def logged_in_at(clock) -> AppTest:
     at = app()
-    at.session_state["session"] = Session("at", "rt", time.time() + 3600, "uid-a", "a@example.com")
-    at.session_state["last_active"] = clock.t
+    at.session_state["login_id"] = services.logins().start(
+        Session("at", "rt", time.time() + 3600, "uid-a", "a@example.com"), clock.t, 3600
+    )
     return at.run()
 
 
@@ -743,10 +749,10 @@ def idle_widget(clock_now: float) -> AppTest:
 
         from conifer_harness import idle
 
-        st.session_state["phase"] = idle.show(st.session_state, st.session_state["now"], 1800, 300)
+        st.session_state["phase"] = idle.show(st.session_state["login"], st.session_state["now"], 1800, 300)
 
     at = AppTest.from_function(script, default_timeout=30)
-    at.session_state["last_active"] = 0.0
+    at.session_state["login"] = Login(Session("at", "rt", 0.0, "uid-a", "a@example.com"), 0.0)
     at.session_state["now"] = clock_now
     return at
 
@@ -772,7 +778,7 @@ def test_timed_checks_do_not_extend_the_login():
     for minute in (15, 20, 25, 29):
         at.session_state["now"] = minute * 60
         at.run()
-    assert at.session_state["last_active"] == 0.0
+    assert at.session_state["login"].last_active == 0.0
     at.session_state["now"] = 30 * 60
     assert at.run().session_state["phase"] == "out"
 
@@ -780,7 +786,7 @@ def test_timed_checks_do_not_extend_the_login():
 def test_stay_logged_in_resets_the_timer():
     at = idle_widget(26 * 60).run()
     at.button(key="idle_stay").click().run()
-    assert at.session_state["last_active"] == 26 * 60
+    assert at.session_state["login"].last_active == 26 * 60
     assert at.session_state["phase"] == "active" and not at.warning
 
 
@@ -802,3 +808,71 @@ def test_a_real_interaction_before_30_minutes_keeps_the_login(clock):
     clock.t += 29 * 60
     at.run()
     assert at.sidebar.button and not on_login(at) and not on_landing(at)
+
+
+# -- a refresh or a new tab -----------------------------------------------------------------------
+def new_tab(monkeypatch, at) -> AppTest:
+    """The app opened again by the same browser: no session state, only the cookie."""
+    login_id = at.session_state["login_id"]
+    monkeypatch.setattr(services, "login_cookie", lambda: login_id)
+    return app().run()
+
+
+def test_a_refresh_or_new_tab_stays_logged_in(env, monkeypatch):
+    at = new_tab(monkeypatch, logged_in())
+    assert not at.exception
+    assert "test-adviser-1@example.com" in " ".join(c.value for c in at.sidebar.caption)
+
+
+def test_an_unknown_cookie_does_not_log_in(env, monkeypatch):
+    monkeypatch.setattr(services, "login_cookie", lambda: "made-up")
+    assert on_landing(app().run())
+
+
+def test_a_refresh_after_the_idle_timeout_is_logged_out(env, clock, monkeypatch):
+    _, auth = env
+    first = logged_in_at(clock)
+    clock.t += 30 * 60
+    at = new_tab(monkeypatch, first)
+    assert on_login(at) and "inactivity" in texts(at)
+    assert auth.signed_out == ["a@example.com"]
+
+
+def test_activity_in_one_tab_keeps_the_others_logged_in(clock, monkeypatch):
+    first = logged_in_at(clock)
+    second = new_tab(monkeypatch, first)
+    clock.t += 20 * 60
+    second.run()
+    clock.t += 20 * 60
+    assert first.run().sidebar.button
+
+
+def test_logging_out_ends_every_tab_and_the_cookie(env, monkeypatch):
+    _, auth = env
+    first = logged_in()
+    second = new_tab(monkeypatch, first)
+    first.sidebar.button(key="log_out").click().run()
+    assert on_login(second.run()) and "logged out" in texts(second)
+    assert auth.signed_out == ["test-adviser-1@example.com"]
+    assert on_landing(app().run())  # the old cookie is worthless
+
+
+def test_tabs_share_one_token_refresh(env):
+    calls = []
+
+    class Auth(FakeAuth):
+        def refresh(self, session):
+            calls.append(session.refresh_token)
+            return super().refresh(session)
+
+    login = Login(Session("at", "rt", time.time() - 1, "uid-a", "a@example.com"), 0.0)
+    login.fresh_session(Auth())
+    login.fresh_session(Auth())
+    assert calls == ["rt"]
+
+
+def test_abandoned_logins_are_dropped():
+    kept, session = Logins(), Session("at", "rt", 0.0, "uid-a", "a@example.com")
+    old = kept.start(session, 0, 1800)
+    new = kept.start(session, 1800, 1800)
+    assert kept.get(old) is None and kept.get(new)

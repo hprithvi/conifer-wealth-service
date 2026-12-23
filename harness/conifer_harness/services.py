@@ -6,7 +6,10 @@ import time
 from datetime import date
 from functools import lru_cache
 
+import streamlit as st
+
 from conifer_harness.interest import InterestClient
+from conifer_harness.logins import COOKIE, Logins
 from conifer_harness.prices import PostgresPrices, PriceSource
 from conifer_harness.rates import RiskFreeRate, current_rate
 from conifer_harness.settings import get_settings
@@ -23,6 +26,17 @@ def auth() -> AuthClient:
 def interest() -> InterestClient:
     s = get_settings()
     return InterestClient(s.supabase_url, s.supabase_anon_key.get_secret_value())
+
+
+@lru_cache(maxsize=1)
+def logins() -> Logins:
+    """One for the whole server, so a refreshed page or a new tab finds its login."""
+    return Logins()
+
+
+def login_cookie() -> str | None:
+    """The login id this tab's browser sent when the page was opened."""
+    return st.context.cookies.get(COOKIE)
 
 
 def store(session: Session) -> PortfolioStore:

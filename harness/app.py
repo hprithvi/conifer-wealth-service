@@ -29,7 +29,7 @@ except ModuleNotFoundError:
 
 from datetime import date  # noqa: E402
 
-from conifer_harness import idle, landing, playground, services, theme  # noqa: E402
+from conifer_harness import idle, landing, logins, playground, services, theme  # noqa: E402
 from conifer_harness.adviser import shell  # noqa: E402
 from conifer_harness.adviser.report_view import finish, show_report  # noqa: E402
 from conifer_harness.analysis import (  # noqa: E402
@@ -62,9 +62,9 @@ st.markdown(theme.CSS, unsafe_allow_html=True)
 
 # -- session --------------------------------------------------------------------------------------
 def log_out(message: str | None = None) -> None:
-    session = SS.get("session")
-    if session:
-        services.auth().sign_out(session)
+    login = services.logins().end(SS.get("login_id"))
+    if login:  # None if another tab has already logged out
+        services.auth().sign_out(login.session)
     for key in list(SS.keys()):
         if key != "counted":  # logging out isn't a new visit
             del SS[key]
@@ -74,14 +74,19 @@ def log_out(message: str | None = None) -> None:
 
 
 IDLE_MESSAGE = "You were logged out after a period of inactivity."
+ENDED_MESSAGE = "You've been logged out. Log in again to continue."
 
 
 @st.fragment(run_every=idle.CHECK_EVERY)
 def idle_watch() -> None:
     """Warn before an idle logout, and log out on time even if nobody clicks anything."""
-    if not SS.get("session"):
+    if not SS.get("login_id"):
         return
-    where = idle.show(SS, services.now(), services.idle_timeout_seconds(), services.idle_warning_seconds())
+    login = services.logins().get(SS["login_id"])
+    if login is None:  # logged out in another tab
+        log_out(ENDED_MESSAGE)
+        st.rerun(scope="app")
+    where = idle.show(login, services.now(), services.idle_timeout_seconds(), services.idle_warning_seconds())
     if where == "out":
         log_out(IDLE_MESSAGE)
         st.rerun(scope="app")
@@ -89,21 +94,31 @@ def idle_watch() -> None:
 
 def keep_session_alive() -> bool:
     """True if a user is logged in after enforcing the idle timeout and refreshing the token."""
-    session = SS.get("session")
-    if not session:
+    login_id = SS.get("login_id") or services.login_cookie()
+    login = services.logins().get(login_id)
+    if login is None:
+        if SS.get("login_id"):  # logged out in another tab
+            log_out(ENDED_MESSAGE)
         return False
+    SS["login_id"] = login_id  # after a refresh or in a new tab, it came from the cookie
     now = services.now()
-    if idle.phase(SS.get("last_active", now), now, services.idle_timeout_seconds(), 0)[0] == "out":
+    if idle.phase(login.last_active, now, services.idle_timeout_seconds(), 0)[0] == "out":
         log_out(IDLE_MESSAGE)
         return False
-    SS["last_active"] = now  # a full run of the page is a real interaction
-    if session.expiring():
-        try:
-            SS["session"] = services.auth().refresh(session)
-        except AuthError as exc:
-            log_out(str(exc))
-            return False
+    login.last_active = now  # a full run of the page is a real interaction
+    try:
+        SS["session"] = login.fresh_session(services.auth())
+    except AuthError as exc:
+        log_out(str(exc))
+        return False
     return True
+
+
+def remember_login() -> None:
+    """Put the login's id in the browser's cookie, unless this tab was opened with it."""
+    if services.login_cookie() != SS["login_id"]:
+        with st.container(key="login_cookie"):
+            st.html(logins.cookie_script(SS["login_id"]), unsafe_allow_javascript=True)
 
 
 # -- landing and login ----------------------------------------------------------------------------
@@ -141,7 +156,7 @@ def login_box() -> None:
                 return
             for k in ("code_sent_at", "code_email", "login_code", "login_note"):
                 SS.pop(k, None)
-            SS["session"], SS["last_active"] = session, services.now()
+            SS["login_id"] = services.logins().start(session, services.now(), services.idle_timeout_seconds())
             st.rerun()
 
 
@@ -502,4 +517,5 @@ if not keep_session_alive():
     else:
         landing_page()
 else:
+    remember_login()
     shell.run(log_out, idle_watch)

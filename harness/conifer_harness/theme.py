@@ -22,6 +22,10 @@ RULE = "#D9E2DC"
 MUTED = "#4A5550"
 TEXT = "#101513"
 
+# Streamlit Community Cloud puts its own buttons (Share, GitHub...) in a 3.75rem strip across the top
+# of the window, and the strip takes the clicks: the landing and login pages start below it.
+TOP_BAR = "4.75rem"
+
 # Regular and bold cut from static/fonts/bricolage-grotesque.woff2: the PDF and matplotlib can't read
 # a variable web font.
 FONT = "Bricolage Grotesque"
@@ -59,6 +63,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .stApp:has(.st-key-present) [data-testid="stHeader"] :has(> [data-testid="stExpandSidebarButton"])::after {{
   content: none;
 }}
+.st-key-login_cookie {{ display: none; }}  /* only a script: conifer_harness/logins.py */
 /* the filled button marks the current section */
 .st-key-nav button {{ padding: 0.5rem 0.8rem; border-radius: 10px; }}
 .st-key-nav button, .st-key-nav button div {{ justify-content: flex-start; text-align: left; }}
@@ -84,7 +89,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 }}
 .stApp:has(.st-key-login) [data-testid="stHeader"] {{ background: transparent; pointer-events: none; }}
 [data-testid="stMainBlockContainer"]:has(.st-key-login) {{ padding-top: 0; }}
-.st-key-login {{ max-width: 1160px; margin: -1rem auto 0; padding-top: 1.4rem; }}
+.st-key-login {{ max-width: 1160px; margin: -1rem auto 0; padding-top: {TOP_BAR}; }}
 .st-key-login_masthead .cw-brand {{ color: {ON_FIELD}; margin-bottom: 1rem; }}
 .st-key-back button, .st-key-back button p {{ color: {ON_FIELD}; }}
 .st-key-back button:hover p {{ color: {LIME}; }}
@@ -105,7 +110,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
   content: ""; position: absolute; z-index: -2; top: 0; bottom: 0; left: 50%; width: 100vw;
   transform: translateX(-50%); background: {FIELD};
 }}
-.st-key-hero {{ padding: 1.4rem 0 3rem; gap: 0; }}
+.st-key-hero {{ padding: {TOP_BAR} 0 3rem; gap: 0; }}
 .st-key-open_login button, .st-key-open_login button p {{ color: {ON_FIELD}; }}
 .cw-hero {{
   font-size: clamp(3.2rem, 8vw, 6.5rem) !important; line-height: 0.95 !important; font-weight: 700 !important;

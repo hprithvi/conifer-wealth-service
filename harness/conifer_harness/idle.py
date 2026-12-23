@@ -7,10 +7,11 @@ full run of the page (a real click or edit) and the "Stay logged in" button coun
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping
-from typing import Any, Literal
+from typing import Literal
 
 import streamlit as st
+
+from conifer_harness.logins import Login
 
 Phase = Literal["active", "warn", "out"]
 CHECK_EVERY = "5s"
@@ -35,13 +36,13 @@ def warning_text(left: int) -> str:
     )
 
 
-def show(state: MutableMapping[str, Any], now: float, timeout: int, warning: int) -> Phase:
+def show(login: Login, now: float, timeout: int, warning: int) -> Phase:
     """Draw the warning when it's due and return the phase. Never touches last_active itself."""
-    where, left = phase(state.get("last_active", now), now, timeout, warning)
+    where, left = phase(login.last_active, now, timeout, warning)
     if where == "warn":
 
         def stay() -> None:
-            state["last_active"] = now
+            login.last_active = now
 
         with st.container(key="idle_warning"):
             st.warning(warning_text(left), icon=":material/timer:")
