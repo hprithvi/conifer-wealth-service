@@ -13,7 +13,8 @@ from pathlib import Path
 GREEN = "#0F7B57"  # marks: the current / single portfolio, ticks, accents
 GREEN_DARK = "#0B5C41"  # primary buttons and links
 FIELD = "#0C3B2C"  # evergreen: landing page sections, the login page and the sidebar
-LIME = "#CBF15B"  # the accent on evergreen: buttons and the median line
+LIME = "#CBF15B"  # the accent on evergreen: buttons and the investment that holds
+CORAL = "#F4A582"  # on evergreen: the investments that fall
 ON_FIELD = "#F3F8F1"
 ON_FIELD_SOFT = "#D5E5DB"
 BLUE = "#3B63D1"  # the model portfolio
@@ -110,18 +111,31 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
   content: ""; position: absolute; z-index: -2; top: 0; bottom: 0; left: 50%; width: 100vw;
   transform: translateX(-50%); background: {FIELD};
 }}
-.st-key-hero {{ padding: {TOP_BAR} 0 3rem; gap: 0; }}
+.st-key-hero {{ padding: {TOP_BAR} 0 1.6rem; gap: 0; }}
+.st-key-hero [data-testid="stHeaderActionElements"] {{ display: none; }}  /* no link icon by headings */
 .st-key-open_login button, .st-key-open_login button p {{ color: {ON_FIELD}; }}
+/* sized by the window's height too, so the buttons are on the first screen of a laptop */
 .cw-hero {{
-  font-size: clamp(3.2rem, 8vw, 6.5rem) !important; line-height: 0.95 !important; font-weight: 700 !important;
-  letter-spacing: -0.05em !important; color: {ON_FIELD}; max-width: 7.6em;
-  padding: 2rem 0 0 !important; margin: 0 !important;
+  font-size: clamp(2.8rem, min(5vw, 10vh), 4.7rem) !important; line-height: 0.97 !important;
+  font-weight: 700 !important; letter-spacing: -0.05em !important; color: {ON_FIELD};
+  padding: 0 !important; margin: 0 !important;
 }}
-.st-key-hero_text {{ max-width: 34rem; }}
+.cw-question {{
+  letter-spacing: -0.035em !important; line-height: 1.08 !important;
+  margin: 0 !important; padding: 0 !important;
+}}
+.cw-question {{
+  font-size: clamp(1.6rem, 2.3vw, 2.05rem) !important; color: {LIME} !important;
+  padding-top: clamp(0.8rem, 2.6vh, 1.5rem) !important;
+}}
 .st-key-masthead .cw-brand {{ margin-bottom: 1rem; }}
-.cw-lede {{ font-size: 1.15rem; line-height: 1.5; color: {ON_FIELD_SOFT}; }}
-.st-key-hero_buttons {{ margin: 0.4rem 0 1.4rem; }}
-.st-key-request_hero button, .st-key-sample_hero button {{ padding: 0.75rem 1.7rem; }}
+.cw-lede {{ font-size: 1.15rem !important; line-height: 1.45; color: {ON_FIELD_SOFT}; padding-top: 0.7rem;
+  text-wrap: balance;
+}}
+.st-key-hero_cols {{ padding: clamp(1rem, 6vh, 4rem) 0 clamp(0.5rem, 3vh, 2rem); }}
+.st-key-hero_buttons {{ padding-top: 1.3rem; }}
+.st-key-request_hero button {{ padding: 0.75rem 1.7rem; }}
+.st-key-sample_hero button {{ padding: 0.75rem 0; }}
 .st-key-request_hero button p, .st-key-sample_hero button p {{ font-size: 1.08rem; font-weight: 600; }}
 .st-key-request_hero button, .st-key-sec_request button[kind$="ormSubmit"] {{
   background: {LIME}; border-color: {LIME}; color: {FIELD};
@@ -129,25 +143,21 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .st-key-request_hero button:hover, .st-key-sec_request button[kind$="ormSubmit"]:hover {{
   background: #DDF98A; border-color: #DDF98A; color: {FIELD};
 }}
-.st-key-sample_hero button {{ background: transparent; border-color: {ON_FIELD_SOFT}; color: {ON_FIELD}; }}
-.st-key-sample_hero button:hover {{ border-color: {LIME}; color: {LIME}; }}
+.st-key-sample_hero button, .st-key-sample_hero button p {{ color: {ON_FIELD}; }}
+.st-key-sample_hero button:hover p {{ color: {LIME}; }}
 .st-key-hero button:focus-visible, .st-key-sec_request button:focus-visible {{
   outline: 3px solid {LIME}; outline-offset: 3px;
 }}
 
-/* the outcomes drawing across the hero */
-.cw-art {{
-  position: relative; z-index: -1; height: 360px; width: 100vw; left: 50%; transform: translateX(-50%);
-  margin-top: -90px; pointer-events: none;
-}}
+/* the falling together drawing, with a callout above the domino that stands and one below those that fall */
+.cw-art {{ position: relative; width: min(100%, 84vh); aspect-ratio: 14 / 11; }}
 .cw-art img {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
 .cw-end {{
-  position: absolute; right: max(1rem, calc(50vw - 580px)); text-align: right; line-height: 1.05;
-  text-shadow: 0 0 10px {FIELD}, 0 0 4px {FIELD};
+  position: absolute; white-space: nowrap; line-height: 1;
+  font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em;
 }}
-.cw-end b {{ display: block; font-size: 2.6rem; letter-spacing: -0.04em; color: {ON_FIELD}; }}
-.cw-end span {{ font-size: 0.88rem; color: {ON_FIELD_SOFT}; }}
-.cw-note {{ font-size: 0.88rem; color: {ON_FIELD_SOFT}; }}
+.cw-holds {{ right: 1.5%; bottom: 83%; color: {LIME}; }}
+.cw-falls {{ left: 0; top: 92%; color: {CORAL}; }}
 
 /* white sections */
 [class*="st-key-sec_"] {{ padding: 5rem 0; }}
@@ -189,19 +199,12 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 }}
 .st-key-footer {{ border-top: 1px solid rgba(213, 229, 219, 0.3); padding-top: 1.4rem; margin-top: 3rem; }}
 
+/* narrower windows: the words and buttons, then the chart below them */
+@media (max-width: 960px) {{ .st-key-hero_cols [data-testid="stColumn"] {{ min-width: 100%; }} }}
 @media (max-width: 640px) {{
   .stApp:has(.st-key-login) {{ background-position: 88% bottom; }}  /* keeps the lime tree in view */
-  /* phones: words and buttons first, then the drawing */
   .st-key-hero {{ padding-bottom: 1.5rem; }}
-  .st-key-hero > :has(.st-key-hero_text), .st-key-hero > .st-key-hero_text {{ order: 1; }}
-  .st-key-hero > :has(.cw-art) {{ order: 2; }}
-  .st-key-hero > :has(.cw-note) {{ order: 3; }}
-  .cw-hero {{ font-size: 3.2rem !important; padding: 1.2rem 0 1rem !important; }}
-  .st-key-hero_text {{ padding-top: 1.3rem; }}
-  .cw-lede {{ font-size: 1.05rem; }}
-  .cw-art {{ margin-top: 0; height: 330px; }}
-  .cw-end b {{ font-size: 1.8rem; }}
-  .cw-end span {{ font-size: 0.8rem; }}
+  .cw-end {{ font-size: 1.05rem; }}
   [class*="st-key-sec_"] {{ padding: 3.2rem 0; }}
   .st-key-panel {{ padding: 0.7rem; }}
   .st-key-panel_controls, .st-key-panel_chart {{ padding: 1rem; }}
@@ -240,8 +243,6 @@ def paragraph(text: str, css_class: str, tag: str = "p") -> str:
 
 
 BRAND = '<div class="cw-brand">Conifer</div>'
-
-EMPTY_ART = '<div class="cw-art"></div>'  # holds the drawing's place until prices are read
 
 
 def figures(items: list[tuple[str, str]], before: list[str] | None = None) -> str:

@@ -62,14 +62,15 @@ def sample_portfolios(seed: int = SAMPLE_SEED) -> tuple[dict[str, float], dict[s
 
 HEADLINE = "Ten good investments can still fall together."
 
-# The line under the headline, for each audience. Keep every claim to what the app does today:
-# reports carry no adviser or distributor branding.
-LEDES = {
-    "adviser": "See which of a client's holdings move together, what the next 12 months could look like, "
-    "and how your model compares. Then use what you learn your own way.",
-    "distributor": "See a client's funds, ETFs and stocks as one portfolio: how diversified it really is, "
-    "and what the next 12 months could look like. Then use what you learn your own way.",
+HERO_SUPPORT = "See which holdings move together, and what that could mean over the next 12 months."
+
+# The question under the headline, for each audience. Distributors aren't registered as advisers, so
+# theirs doesn't speak of advice.
+QUESTIONS = {
+    "adviser": "How robust is your advised portfolio?",
+    "distributor": "How robust is your client's portfolio?",
 }
+
 
 MIX_TITLE = "What does each holding really add?"
 MIX_TEXT = (

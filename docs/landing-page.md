@@ -3,6 +3,13 @@
 The Streamlit app (`harness/app.py`) opens on a public landing page. Visitors can read about Conifer,
 open a sample report and request access. Logging in stays invite-only.
 
+## The pictures
+
+The first screen's drawing, `harness/static/landing/falling-together.svg`, is an illustration and shows no
+figures. `python harness/scripts/draw_hero.py` draws it again after a change to its sizes. The report picture further down, `report-page.png`, is a saved first page of the sample report, so
+opening the page runs no simulation for either. The full sample report is built from the latest prices
+when a visitor opens it, so it can differ a little from the picture.
+
 ## Email links
 
 Add tags to the app's address:

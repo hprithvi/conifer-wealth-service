@@ -3,11 +3,17 @@
 import re
 from pathlib import Path
 
-from conifer_harness import landing
+from conifer_harness import landing, landing_sample
 from conifer_harness.interest import AUDIENCES
+from conifer_harness.landing_charts import hero_art
 
 DB = Path(__file__).parents[2] / "backend" / "conifer" / "db"
 CLIENT_TABLES = ("clients", "portfolios", "holdings", "runs", "user_settings")
+HERO_WORDS = (
+    landing.HEADLINE,
+    landing.HERO_SUPPORT,
+    *landing.QUESTIONS.values(),
+)
 
 
 def columns(tables=CLIENT_TABLES) -> dict[str, set[str]]:
@@ -71,9 +77,10 @@ def test_landing_tables_hold_only_what_the_page_says():
 
 
 def test_both_versions_are_complete_and_dont_promise_branding():
-    assert set(landing.LEDES) == set(AUDIENCES)
+    assert set(landing.QUESTIONS) == set(AUDIENCES)
+    assert "advise" not in landing.QUESTIONS["distributor"].lower()
     pairs = [*landing.INSIGHTS, *landing.STEPS]
-    words = " ".join([*landing.LEDES.values(), *(x for p in pairs for x in p)]).lower()
+    words = " ".join([*HERO_WORDS, *(x for p in pairs for x in p)]).lower()
     assert "white-label" not in words and "your logo" not in words and "your brand" not in words
 
 
@@ -97,7 +104,7 @@ def test_the_widget_list_is_sound():
 def test_the_message_is_insight_not_a_document():
     pairs = [*landing.INSIGHTS, *landing.STEPS]
     titles = [landing.MIX_TITLE, landing.INSIGHTS_TITLE, landing.INSIGHTS_CLOSE, landing.STEPS_TITLE]
-    words = " ".join([*landing.LEDES.values(), *titles, *(x for p in pairs for x in p)])
+    words = " ".join([*HERO_WORDS, *titles, *(x for p in pairs for x in p)])
     assert not re.search(r"hand the client|\bCAS\b|\bPDF\b", words, re.I)
 
 
@@ -131,6 +138,18 @@ def test_sample_portfolios_are_random_draws_that_add_up():
         assert sorted(kinds) == ["etf", "fund", "fund", "fund", "stock"]
     assert landing.sample_portfolios(1) != (a, b)
     assert "randomly generated" in landing.SAMPLE_NOTE and "not recommendations" in landing.SAMPLE_NOTE
+
+
+def test_the_hero_is_a_drawing_without_figures():
+    art = hero_art()
+    for name in ("One holds", "Nine fall together"):
+        assert name in art
+    assert not re.search(r">[^<]*\d[^<]*<", art)
+    folder = Path(__file__).parents[1] / "static" / "landing"
+    assert "app/static/landing/falling-together.svg" in art
+    assert "<text" not in (folder / "falling-together.svg").read_text()
+    assert landing_sample.PAGE_FILE.read_bytes().startswith(b"\x89PNG")
+    assert landing_sample.PAGE_FILE.stat().st_size < 600_000
 
 
 def test_cas_screenshots_exist_and_are_small():

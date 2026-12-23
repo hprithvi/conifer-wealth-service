@@ -1,61 +1,29 @@
-"""Pictures drawn only for the landing page: the sample's possible outcomes across the first screen,
-the try-it-yourself chart, and the first page of the sample PDF."""
+"""Pictures drawn only for the landing page: ten dominoes falling together on the first
+screen, the try-it-yourself chart, and the first page of the sample PDF."""
 
 from __future__ import annotations
 
-import base64
 import io
 
 import numpy as np
 import plotly.graph_objects as go
 
-from conifer_harness.analysis import PortfolioAnalysis, Report
+from conifer_harness.analysis import PortfolioAnalysis
 from conifer_harness.charts import COLORS, TRADING_DAYS_PER_MONTH, _rgba
-from conifer_harness.theme import LIME, MUTED, RULE
+from conifer_harness.theme import MUTED, RULE
 
 CLEAR = "rgba(0,0,0,0)"
-W, H = 1440, 360
 
 
-def hero_art(report: Report, paths: int = 14) -> str:
-    """The first sample portfolio's simulated year as a full-width drawing, with its three end points
-    in words. Paths may leave the frame; the shaded band never does."""
-    fan = report.portfolios[0].fan
-    lo, mid, hi = (fan.bands[k] * 100 for k in (10, 50, 90))
-    spread = hi[-1] - lo[-1]
-    top = max(hi.max(), hi[-1] + 0.6 * spread)
-    bottom = min(lo.min(), lo[-1] - 0.45 * spread)
-
-    def height(y):
-        return (top - np.asarray(y)) / (top - bottom)
-
-    days = np.unique(np.linspace(0, len(mid) - 1, 90).astype(int))
-    x = days / (len(mid) - 1) * W
-
-    def line(y) -> str:
-        return " L".join(f"{a:.1f},{b:.1f}" for a, b in zip(x, height(y[days]) * H, strict=True))
-
-    back = " L".join(line(lo).split(" L")[::-1])
-    stroke = f'fill="none" stroke="{LIME}" vector-effect="non-scaling-stroke"'
-    thin = "".join(f'<path d="M{line(p * 100)}" {stroke} opacity="0.3"/>' for p in fan.sample_paths[:paths])
-    ends = (
-        ("1 in 10 ended above", hi[-1], "calc({}% - 4.6rem)"),
-        ("Half ended above", mid[-1], "calc({}% - 4.4rem)"),
-        ("1 in 10 ended below", lo[-1], "calc({}% + 0.5rem)"),
+def hero_art() -> str:
+    """Ten dominoes, nine of which fall together: a drawing (static/landing/falling-together.svg, from
+    scripts/draw_hero.py), not data, so it carries no figures. The callouts sit by what they name."""
+    alt = "Ten dominoes in a row: nine are falling together and one still stands"
+    return (
+        f'<div class="cw-art"><img alt="{alt}" src="app/static/landing/falling-together.svg">'
+        '<div class="cw-end cw-holds">One holds</div>'
+        '<div class="cw-end cw-falls">Nine fall together</div></div>'
     )
-    labels = "".join(
-        f'<div class="cw-end" style="top:{where.format(f"{float(height(v)) * 100:.1f}")}">'
-        f"<span>{words}</span><b>{v:+.0f}%</b></div>"
-        for words, v, where in ends
-    )
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveAspectRatio="none">'
-        f'<path d="M{line(hi)} L{back}Z" fill="{LIME}" opacity="0.17"/>{thin}'
-        f'<path d="M{line(mid)}" {stroke} stroke-width="3.5"/></svg>'
-    )
-    # As an image, because Streamlit strips drawings written directly into HTML.
-    data = base64.b64encode(svg.encode()).decode()
-    return f'<div class="cw-art"><img alt="" src="data:image/svg+xml;base64,{data}">{labels}</div>'
 
 
 def mix_chart(mine: PortfolioAnalysis, start: PortfolioAnalysis | None) -> go.Figure:

@@ -29,14 +29,12 @@ except ModuleNotFoundError:
 
 from datetime import date  # noqa: E402
 
-from conifer_harness import idle, landing, logins, playground, services, theme  # noqa: E402
+from conifer_harness import idle, landing, landing_sample, logins, playground, services, theme  # noqa: E402
 from conifer_harness.adviser import shell  # noqa: E402
-from conifer_harness.adviser.report_view import finish, show_report  # noqa: E402
+from conifer_harness.adviser.report_view import show_report  # noqa: E402
 from conifer_harness.analysis import (  # noqa: E402
     DEFAULT_HORIZON,
     PortfolioAnalysis,
-    Report,
-    compare_portfolios,
 )
 from conifer_harness.interest import (  # noqa: E402
     CLICKED,
@@ -49,7 +47,7 @@ from conifer_harness.interest import (  # noqa: E402
     LinkTags,
     read_tags,
 )
-from conifer_harness.landing_charts import hero_art, mix_chart, page_image  # noqa: E402
+from conifer_harness.landing_charts import hero_art, mix_chart  # noqa: E402
 from conifer_harness.report import DISCLAIMER  # noqa: E402
 from conifer_harness.supa import AuthError  # noqa: E402
 
@@ -162,19 +160,7 @@ def login_box() -> None:
 
 @st.cache_resource(ttl=24 * 3600, show_spinner=False)
 def _sample_report(day: str) -> dict:
-    """The landing page's sample: two randomly generated portfolios compared, real prices, a fixed seed."""
-    current, model = landing.sample_portfolios()
-    report = compare_portfolios(
-        current,
-        model,
-        services.prices(),
-        seed=landing.SAMPLE_SEED,
-        risk_free=services.risk_free().rate,
-        labels=landing.SAMPLE_LABELS,
-    )
-    return finish(
-        report, list(landing.SAMPLE_TITLES), landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
-    )
+    return landing_sample.build_report()
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
@@ -269,7 +255,8 @@ def request_dialog(tags: LinkTags) -> None:
 
 @st.dialog("Sample report", width="large")
 def sample_dialog() -> None:
-    data = sample_report(date.today().isoformat())
+    with st.spinner("Building the sample report..."):
+        data = sample_report(date.today().isoformat())
     if data is None:
         st.warning("The sample report couldn't be built right now; prices couldn't be read.")
         return
@@ -403,8 +390,8 @@ def privacy_details() -> None:
 
 
 def landing_page() -> None:
-    """One scroll. Everything that needs prices is filled in last, so the words and the buttons show
-    at once even when the app has just woken up."""
+    """One scroll. Only the try-it-yourself panel and the price dates need prices, and they are filled
+    in last, so everything else shows at once even when the app has just woken up."""
     tags = read_tags(st.query_params)
     count(VIEWED, tags)
 
@@ -424,27 +411,31 @@ def landing_page() -> None:
                     on_click=show_view,
                     args=("login",),
                 )
-            st.markdown(theme.paragraph(landing.HEADLINE, "cw-hero", "h1"), unsafe_allow_html=True)
-            art = st.empty()
-            art.html(theme.EMPTY_ART)
-            with st.container(key="hero_text"):
-                st.markdown(theme.paragraph(landing.LEDES[tags.audience], "cw-lede"), unsafe_allow_html=True)
-                with st.container(horizontal=True, key="hero_buttons"):
+            with st.container(key="hero_cols"):  # side by side, so the buttons show without scrolling
+                pitch, chart = st.columns([6, 5], gap="large", vertical_alignment="center")
+            with pitch:
+                st.markdown(theme.paragraph(landing.HEADLINE, "cw-hero", "h1"), unsafe_allow_html=True)
+                st.markdown(
+                    theme.paragraph(landing.QUESTIONS[tags.audience], "cw-question", "h2"),
+                    unsafe_allow_html=True,
+                )
+                st.markdown(theme.paragraph(landing.HERO_SUPPORT, "cw-lede"), unsafe_allow_html=True)
+                with st.container(horizontal=True, vertical_alignment="center", key="hero_buttons"):
                     if st.button(landing.REQUEST_TITLE, key="request_hero", type="primary"):
                         count(CLICKED, tags)
                         request_dialog(tags)
-                    if st.button("See a sample report", key="sample_hero"):
+                    if st.button("See a sample report →", key="sample_hero", type="tertiary"):
                         count(SAMPLE, tags)
                         sample_dialog()
-            note = st.empty()
-            note.markdown(
-                theme.paragraph("Analysis only, not investment advice.", "cw-note"), unsafe_allow_html=True
-            )
+            with chart:
+                st.html(hero_art())
 
         mix = st.empty()
         with st.container(key="sec_pdf"):
             page, words = st.columns([6, 5], gap="large", vertical_alignment="center")
-            pdf_page = page.empty()
+            with page.container(key="pdf_page"):
+                st.image(str(landing_sample.PAGE_FILE), use_container_width=True)
+                st.caption(landing.REPORT_CAPTION)
             with words:
                 st.header(landing.INSIGHTS_TITLE, anchor=False)
                 for title, text in landing.INSIGHTS:
@@ -478,21 +469,6 @@ def landing_page() -> None:
                 footer = st.empty()
 
         today = date.today().isoformat()
-        data = sample_report(today)
-        if data is not None:
-            r: Report = data["report"]
-            art.html(hero_art(r))
-            note.markdown(
-                theme.paragraph(
-                    f"{r.portfolios[0].simulation['simulations']:,} simulated years for a sample portfolio, "
-                    "from real price history. Analysis only, not a forecast or investment advice.",
-                    "cw-note",
-                ),
-                unsafe_allow_html=True,
-            )
-            with pdf_page.container(key="pdf_page"):
-                st.image(_first_page(today), use_container_width=True)
-                st.caption(landing.REPORT_CAPTION)
         if mix_ready(today):
             with mix.container(key="sec_mix"):
                 st.header(landing.MIX_TITLE, anchor=False)
@@ -503,11 +479,6 @@ def landing_page() -> None:
             for icon, line in landing.footer_rows(services.risk_free().describe(), *(dates or (None, None))):
                 st.caption(f"{icon} {line}")
             st.caption(DISCLAIMER)
-
-
-@st.cache_data(ttl=24 * 3600, show_spinner=False)
-def _first_page(day: str) -> bytes:
-    return page_image(_sample_report(day)["pdf"])
 
 
 # -- routing --------------------------------------------------------------------------------------

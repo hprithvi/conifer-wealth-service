@@ -9,7 +9,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from conifer_harness import cas_flow, landing, services
+from conifer_harness import cas_flow, landing, landing_sample, services
 from conifer_harness.logins import Login, Logins
 from conifer_harness.prices import FramePrices
 from conifer_harness.rates import RiskFreeRate
@@ -95,7 +95,8 @@ def test_only_the_landing_page_without_a_session(env):
     assert on_landing(at) and not on_login(at)
     assert not at.sidebar.button  # no pages until logged in
     page = texts(at)
-    assert landing.HEADLINE in page and landing.LEDES["adviser"] in html.unescape(page)
+    assert landing.HEADLINE in page and landing.QUESTIONS["adviser"] in html.unescape(page)
+    assert landing.HERO_SUPPORT in page
     assert [h.value for h in at.header] == [
         landing.MIX_TITLE,
         landing.INSIGHTS_TITLE,
@@ -116,10 +117,20 @@ def test_the_link_picks_the_version_and_is_counted_once(env):
     at.query_params["c"] = "mfd-jan"
     at.query_params["v"] = "b"
     at.run()
-    assert landing.LEDES["distributor"] in html.unescape(texts(at))
+    assert landing.QUESTIONS["distributor"] in html.unescape(texts(at))
     assert at.selectbox(key="request_role_page").value == "distributor"
     at.run()
     assert services.interest().events == [("page_view", "distributor", "mfd-jan", "b")]
+
+
+def test_the_sample_report_is_not_built_until_it_is_opened(env, monkeypatch):
+    built, real = [], landing_sample.build_report
+    monkeypatch.setattr(landing_sample, "build_report", lambda: built.append(1) or real())
+    st.cache_resource.clear()
+    at = app().run()
+    assert not at.exception and built == []
+    click(at, "sample_hero")
+    assert built == [1]
 
 
 @pytest.mark.parametrize("button", ["sample_hero", "sample_pdf"])
@@ -216,6 +227,7 @@ def test_the_page_works_without_prices(env, monkeypatch):
     at = app().run()
     assert not at.exception and on_landing(at)
     assert landing.MIX_TITLE not in [h.value for h in at.header]  # nothing half-drawn
+    assert landing.HERO_SUPPORT in texts(at)  # the hero needs no prices
     at.button(key="sample_hero").click().run()
     assert not at.exception and "couldn't be built right now" in texts(at)
 
