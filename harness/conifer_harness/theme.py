@@ -207,8 +207,11 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
   letter-spacing: -0.05em; color: {GREEN};
 }}
 
-/* request section: the form on evergreen */
-.st-key-sec_request {{ padding-bottom: 2rem; }}
+/* request section: the form on evergreen, with a low line of conifers below the footer */
+.st-key-sec_request {{ padding-bottom: max(10rem, 11vw); }}
+.st-key-sec_request::before {{
+  background: {FIELD} url("app/static/treeline.svg") no-repeat right bottom / max(100%, 1300px) auto;
+}}
 .st-key-sec_request h2, .st-key-sec_request label p,
 .st-key-sec_request [data-testid="stMarkdownContainer"] p,
 .st-key-sec_request a {{ color: {ON_FIELD} !important; }}
@@ -229,6 +232,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
   .st-key-hero {{ padding-bottom: 1.5rem; }}
   .cw-end {{ font-size: 1.05rem; }}
   [class*="st-key-sec_"] {{ padding: 3.2rem 0; }}
+  .st-key-sec_request {{ padding-bottom: 10rem; }}
   .st-key-panel {{ padding: 0.7rem; }}
   .cw-skel {{ grid-template-columns: 1fr; padding: 0.7rem; }}
   .cw-skel > div {{ padding: 1rem; }}
