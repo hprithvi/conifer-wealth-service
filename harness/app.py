@@ -8,6 +8,7 @@ an emailed code and work from their client list; those pages are in conifer_harn
 from __future__ import annotations
 
 import logging
+import math
 import sys
 import time
 from pathlib import Path
@@ -49,7 +50,7 @@ from conifer_harness.interest import (  # noqa: E402
 )
 from conifer_harness.landing_charts import hero_art, mix_chart  # noqa: E402
 from conifer_harness.report import DISCLAIMER  # noqa: E402
-from conifer_harness.supa import AuthError  # noqa: E402
+from conifer_harness.supa import EMAIL, AuthError  # noqa: E402
 
 RESEND_COOLDOWN = 60
 SS = st.session_state
@@ -125,31 +126,46 @@ def login_box() -> None:
     st.header("Log in", anchor=False)
     if SS.get("flash"):
         st.info(SS.pop("flash"))
-    email = st.text_input("Email", key="login_email", placeholder="you@example.com")
-    sent_at = SS.get("code_sent_at", 0.0)
-    wait = int(RESEND_COOLDOWN - (time.time() - sent_at))
-    label = "Send code" if not sent_at else ("Resend code" if wait <= 0 else f"Resend code in {wait}s")
-    # One main button at a time: sending the code, then logging in with it.
-    send_type, verify_type = ("secondary", "primary") if sent_at else ("primary", "secondary")
-    waiting = 0 < wait <= RESEND_COOLDOWN and bool(sent_at)
-    if st.button(label, disabled=waiting, type=send_type, key="send_code"):
-        try:
-            services.auth().send_code(email)
-            SS["code_sent_at"], SS["code_email"] = time.time(), email.strip().lower()
-            SS["login_note"] = "Code sent. Check your email; it expires in 10 minutes."
+    sent_at, code_email = SS.get("code_sent_at"), SS.get("code_email")
+    # Forms, so that pressing Enter in a box presses its button. Enter presses a form's first
+    # button. One main button at a time: sending the code, then logging in with it.
+    with st.form("send_code_form", border=False):
+        email = st.text_input("Email", key="login_email", placeholder="you@example.com").strip().lower()
+        send = st.form_submit_button(
+            "Resend code" if sent_at else "Send code",
+            type="secondary" if code_email else "primary",
+            key="send_code",
+        )
+        # For a code from an earlier email, or a test adviser's from scripts/test_login_code.py.
+        have_code = not code_email and st.form_submit_button(
+            "I already have a code", type="tertiary", key="have_code"
+        )
+    if send:
+        wait = math.ceil(RESEND_COOLDOWN - (time.time() - sent_at)) if sent_at else 0
+        if wait > 0:
+            st.warning(f"A code was just sent. You can send another in {wait} seconds.")
+        else:
+            try:
+                services.auth().send_code(email)
+                SS["code_sent_at"], SS["code_email"] = time.time(), email
+                SS["login_note"] = f"Code sent to {email}. Check your email; it expires in 10 minutes."
+                st.rerun()
+            except AuthError as exc:
+                st.error(str(exc))
+    elif have_code:
+        if EMAIL.match(email):
+            SS["code_email"] = email
             st.rerun()
-        except AuthError as exc:
-            st.error(str(exc))
+        st.error("Enter a valid email address.")
     if SS.get("login_note"):
         st.success(SS["login_note"])
-    # The code box shows as soon as there's an email, so a code you already have (an earlier
-    # email, or a test adviser's code from scripts/test_login_code.py) can be used without
-    # sending another one. Supabase still checks every code.
-    if email.strip() or SS.get("code_email"):
-        code = st.text_input("6-digit code", key="login_code", max_chars=6)
-        if st.button("Log in", type=verify_type, key="verify_code"):
+    if code_email:
+        with st.form("verify_code_form", border=False):
+            code = st.text_input("6-digit code", key="login_code", max_chars=6)
+            verify = st.form_submit_button("Log in", type="primary", key="verify_code")
+        if verify:
             try:
-                session = services.auth().verify_code(email.strip().lower() or SS["code_email"], code)
+                session = services.auth().verify_code(code_email, code)
             except AuthError as exc:
                 st.error(str(exc))
                 return

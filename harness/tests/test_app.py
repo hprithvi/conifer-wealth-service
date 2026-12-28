@@ -290,7 +290,8 @@ def test_a_code_you_already_have_works_without_sending_another(env):
     _, auth = env
     auth.sent.append("test-adviser-1@example.com")  # e.g. a code from test_login_code.py
     at = login_view()
-    at.text_input(key="login_email").set_value("test-adviser-1@example.com").run()
+    at.text_input(key="login_email").set_value("test-adviser-1@example.com")
+    at.button(key="have_code").click().run()
     at.text_input(key="login_code").set_value(FakeAuth.CODE)
     at.button(key="verify_code").click().run()
     assert at.title[0].value == "Clients"
@@ -301,17 +302,40 @@ def test_login_has_one_main_button_at_a_time(env):
     at = login_view()
     main = lambda: [b.key for b in at.button if b.proto.type == "primary"]  # noqa: E731
     assert main() == ["send_code"]
-    at.text_input(key="login_email").set_value("a@example.com").run()  # the code box shows too
-    assert main() == ["send_code"]
+    at.text_input(key="login_email").set_value("a@example.com")
     at.button(key="send_code").click().run()
     assert main() == ["verify_code"]
 
 
+def test_enter_in_a_login_box_presses_its_button(env):
+    """Enter presses the first button of the box's form, so each box needs a form of its own."""
+    at = login_view()
+    form = lambda w: w.proto.form_id  # noqa: E731
+    first = lambda box: next(b.key for b in at.button if form(b) == form(at.text_input(key=box)))  # noqa: E731
+    assert form(at.text_input(key="login_email")) and first("login_email") == "send_code"
+    at.text_input(key="login_email").set_value("a@example.com")
+    at.button(key="send_code").click().run()
+    assert form(at.text_input(key="login_code")) and first("login_code") == "verify_code"
+    assert first("login_email") == "send_code"
+
+
+def test_already_having_a_code_needs_an_email(env):
+    at = login_view()
+    at.button(key="have_code").click().run()
+    assert "Enter a valid email address" in texts(at)
+    assert not any(t.key == "login_code" for t in at.text_input)
+
+
 def test_resend_is_blocked_for_a_minute(env):
+    _, auth = env
     at = login_view()
     at.text_input(key="login_email").set_value("a@example.com")
     at.button(key="send_code").click().run()
-    assert at.button(key="send_code").disabled
+    at.button(key="send_code").click().run()
+    assert "You can send another in" in texts(at) and len(auth.sent) == 1
+    at.session_state["code_sent_at"] = time.time() - 61
+    at.button(key="send_code").click().run()
+    assert len(auth.sent) == 2
 
 
 def test_idle_session_is_logged_out(env):
