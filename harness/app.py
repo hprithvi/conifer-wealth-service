@@ -131,24 +131,33 @@ def login_box() -> None:
     # button. One main button at a time: sending the code, then logging in with it.
     with st.form("send_code_form", border=False):
         email = st.text_input("Email", key="login_email", placeholder="you@example.com").strip().lower()
-        send = st.form_submit_button(
-            "Resend code" if sent_at else "Send code",
-            type="secondary" if code_email else "primary",
-            key="send_code",
-        )
-        # For a code from an earlier email, or a test adviser's from scripts/test_login_code.py.
-        have_code = not code_email and st.form_submit_button(
-            "I already have a code", type="tertiary", key="have_code"
-        )
+        with st.container(
+            key="login_actions",
+            horizontal=True,
+            horizontal_alignment="distribute",
+            vertical_alignment="center",
+        ):
+            send = st.form_submit_button(
+                "Resend code" if sent_at else "Send code",
+                type="secondary" if code_email else "primary",
+                key="send_code",
+            )
+            # For a code from an earlier email, or a test adviser's from scripts/test_login_code.py.
+            have_code = not code_email and st.form_submit_button(
+                "I already have a code", type="tertiary", key="have_code"
+            )
     if send:
         wait = math.ceil(RESEND_COOLDOWN - (time.time() - sent_at)) if sent_at else 0
         if wait > 0:
             st.warning(f"A code was just sent. You can send another in {wait} seconds.")
         else:
             try:
-                services.auth().send_code(email)
-                SS["code_sent_at"], SS["code_email"] = time.time(), email
-                SS["login_note"] = f"Code sent to {email}. Check your email; it expires in 10 minutes."
+                with st.spinner("Sending your code…"):
+                    services.auth().send_code(email)
+                    # Inside the spinner: a second click can stop this run as the spinner closes,
+                    # and the cooldown must be set by then or the code would be sent twice.
+                    SS["code_sent_at"], SS["code_email"] = time.time(), email
+                    SS["login_note"] = f"Code sent to {email}. Check your email; it expires in 10 minutes."
                 st.rerun()
             except AuthError as exc:
                 st.error(str(exc))

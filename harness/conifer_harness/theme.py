@@ -100,6 +100,8 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
   background: #FFFFFF; border-radius: 24px;
 }}
 .st-key-login_card h2 {{ font-size: 2.4rem; line-height: 1.05; padding: 0 0 1rem; }}
+/* no "Press Enter to submit form" inside the boxes; Enter still works */
+.st-key-login_card [data-testid="InputInstructions"] {{ display: none; }}
 
 /* landing page: a centred column, with evergreen sections that run to the window's edges */
 [data-testid="stMain"]:has(.st-key-landing) {{ overflow-x: clip; }}
