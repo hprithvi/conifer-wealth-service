@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 
+from conifer_harness.findings import Finding
 from conifer_harness.measures import anchor, glossary_term
 
 # Portfolio markers: A is a green circle, B a blue square, so they differ in shape as well as colour.
@@ -32,12 +33,19 @@ def table(
     better: list[list[bool]] | None,
     key: str,
     meanings: dict[str, str],
+    text_columns: tuple[int, ...] = (0,),
 ) -> str:
-    """portfolio[c] is 0 for a Portfolio A column, 1 for B, None otherwise. The first column holds
-    metric names, which become links."""
+    """portfolio[c] is 0 for a Portfolio A column, 1 for B, None otherwise. Metric names in the first
+    column become links. Every column is right-aligned but the text_columns."""
+
+    def cls(c: int, hit: bool = False) -> str:
+        parts = [_cls(portfolio[c]), "" if c in text_columns else "cw-num", "cw-better" if hit else ""]
+        return " ".join(x for x in parts if x)
+
     head = "".join(
-        f'<th class="{_cls(portfolio[c])}">{mark(portfolio[c]) if portfolio[c] is not None else ""}'
-        f"{html.escape(h)}</th>"
+        f'<th class="{cls(c)}">{mark(portfolio[c]) if portfolio[c] is not None else ""}'
+        + html.escape(h).replace("\n", "<br>")
+        + "</th>"
         for c, h in enumerate(header)
     )
     body = []
@@ -46,8 +54,7 @@ def table(
         for c, v in enumerate(row):
             hit = bool(better and better[r][c])
             text = metric_link(v, key, meanings) if c == 0 else ("\u2713 " if hit else "") + html.escape(v)
-            cls = _cls(portfolio[c]) + (" cw-better" if hit else "")
-            cells.append(f'<td class="{cls.strip()}">{text}</td>')
+            cells.append(f'<td class="{cls(c, hit)}">{text}</td>')
         body.append("<tr>" + "".join(cells) + "</tr>")
     rows_html = "".join(body)
     return (
@@ -58,6 +65,38 @@ def table(
 
 def _cls(p: int | None) -> str:
     return {0: "cw-col-a", 1: "cw-col-b"}.get(p, "") if p is not None else ""
+
+
+def verdict_html(headline: str, better: list[tuple[int, str]], note: str, labels: list[str]) -> str:
+    rows = "".join(
+        f"<li>{mark(i)}<span><strong>{html.escape(labels[i])}</strong> does better on "
+        f"{html.escape(text)}</span></li>"
+        for i, text in better
+    )
+    return (
+        f'<div class="cw-verdict"><strong class="cw-verdict-head">{html.escape(headline)}</strong>'
+        f"<ul>{rows}</ul><small>{html.escape(note)}</small></div>"
+    )
+
+
+def findings_html(items: list[Finding], labels: list[str]) -> str:
+    """A card for each finding: a line for each portfolio with its figure on the right."""
+    cards = []
+    for f in items:
+        rows = []
+        for line in f.lines:
+            whose = ""
+            if line.portfolio is not None:
+                whose = f"<strong>{html.escape(labels[line.portfolio])}:</strong> "
+            sign = mark(line.portfolio) if line.portfolio is not None else ""
+            rows.append(
+                f"<li>{sign}<span>{whose}{html.escape(line.text)}</span><b>{html.escape(line.figure)}</b></li>"
+            )
+        cards.append(
+            f'<div class="cw-finding"><strong class="cw-finding-head">{html.escape(f.title)}</strong>'
+            f"<ul>{''.join(rows)}</ul><small>{html.escape(f.note)}</small></div>"
+        )
+    return f'<div class="cw-findings">{"".join(cards)}</div>'
 
 
 def glossary_html(items: list[tuple[str, str]], key: str) -> str:

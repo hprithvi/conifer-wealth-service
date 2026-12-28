@@ -27,6 +27,7 @@ def test_mixed_signals_are_similar():
     r = compare(model, CURRENT)
     assert r.verdict is Verdict.SIMILAR
     assert "different directions" in r.sentence
+    assert "is about as risky as the current one." in r.sentence
 
 
 def test_worst_case_only_uses_p10():

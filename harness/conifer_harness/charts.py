@@ -18,8 +18,19 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
 
-from conifer_harness.analysis import TABLE_HORIZONS, Report  # noqa: E402
-from conifer_harness.theme import FONT, FONT_FILES, MUTED, TEXT  # noqa: E402
+from conifer_harness.analysis import PortfolioAnalysis, Report  # noqa: E402
+from conifer_harness.classify import (  # noqa: E402
+    DEBT,
+    EQUITY,
+    GOLD,
+    HYBRID,
+    INTERNATIONAL,
+    ORDER,
+    OTHER,
+    STOCKS,
+)
+from conifer_harness.findings import short_names  # noqa: E402
+from conifer_harness.theme import FONT, FONT_FILES, MUTED, RULE, TEXT  # noqa: E402
 
 for _file in FONT_FILES.values():
     matplotlib.font_manager.fontManager.addfont(_file)
@@ -45,10 +56,17 @@ PIE = [  # brand greens and blues first, then supporting hues
     "#10B981", "#2563EB", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4",
     "#84CC16", "#6366F1", "#F472B6", "#A3A3A3", "#34D399", "#60A5FA",
 ]  # fmt: skip
+TYPE_COLORS = {
+    STOCKS: "#0C3B2C",
+    EQUITY: "#0F9D6E",
+    INTERNATIONAL: "#3B63D1",
+    HYBRID: "#9DB8F2",
+    DEBT: "#8A9690",
+    GOLD: "#F2B33D",
+    OTHER: "#D9E2DC",
+}
+WEIGHT_COLOR = "#B4C1BA"  # weights are grey, so the coloured bar is always the risk
 VOL_BANDS = [(0, 15, "#10B981", "Low"), (15, 25, "#F59E0B", "Moderate"), (25, 50, "#EF4444", "High")]
-# 6 and 12 months: light and dark green
-SHADES = ["#7DBFA3", "#0F7B57"]
-BAR_ROWS = ["Bottom 10%", "Median", "Top 10%", "Mean"]
 
 
 def short(name: str, n: int = 38) -> str:
@@ -59,9 +77,11 @@ def letters(n: int) -> list[str]:
     return list(string.ascii_uppercase[:n])
 
 
-def _png(fig) -> bytes:
+def _png(fig, tight: bool = True) -> bytes:
+    """tight crops to what is drawn. Without it the picture is exactly the figure's size, so text
+    comes out in the PDF at the size it was given."""
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=160, bbox_inches="tight")
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight" if tight else None)
     plt.close(fig)
     return buf.getvalue()
 
@@ -91,31 +111,140 @@ def donut_ui(weights: dict[str, float], title: str) -> go.Figure:
     return fig
 
 
-def donut_png(weights: dict[str, float], title: str) -> bytes:
-    fig, ax = plt.subplots(figsize=(6.4, 3.0))
-    vals = list(weights.values())
-    wedges, _ = ax.pie(
-        vals,
-        colors=PIE[: len(vals)] * 3,
-        startangle=90,
-        counterclock=False,
-        wedgeprops={"width": 0.42, "edgecolor": "white"},
+def types_ui(splits: list[tuple[str, dict[str, float]]]) -> go.Figure:
+    """One bar per portfolio, split by asset type. splits: (label, {type: share}). The legend carries
+    every share, including those too thin to label."""
+    fig = go.Figure()
+    for kind in _kinds(splits):
+        values = [split.get(kind, 0.0) * 100 for _, split in splits]
+        fig.add_trace(
+            go.Bar(
+                name=f"{kind} {' / '.join(f'{v:.1f}%' for v in values)}",
+                orientation="h", y=[label for label, _ in splits], x=values,
+                marker={"color": TYPE_COLORS[kind], "line": {"color": "white", "width": 2}},
+                text=[f"{v:.0f}%" if v >= 6 else "" for v in values], textposition="inside",
+                insidetextanchor="middle", textangle=0,
+                hovertemplate="%{y}, " + kind + ": %{x:.1f}%<extra></extra>",
+            )
+        )  # fmt: skip
+    fig.update_layout(
+        barmode="stack",
+        height=130 + 45 * len(splits),
+        margin={"t": 10, "b": 10, "l": 10, "r": 10},
+        xaxis={"visible": False},
+        yaxis={"autorange": "reversed", "showticklabels": len(splits) > 1},
+        legend={"orientation": "h", "y": -0.1, "x": 0, "traceorder": "normal"},
     )
-    for w, v in zip(wedges, vals, strict=True):
-        if v >= 0.04:
-            ang = np.deg2rad((w.theta2 + w.theta1) / 2)
-            ax.text(0.79 * np.cos(ang), 0.79 * np.sin(ang), f"{v:.0%}", ha="center", va="center", fontsize=7)
+    return fig
+
+
+def types_png(splits: list[tuple[str, dict[str, float]]]) -> bytes:
+    """The same bars for the PDF."""
+    fig, ax = plt.subplots(figsize=(7.0, 0.35 + 0.32 * len(splits)))
+    left = np.zeros(len(splits))
+    for kind in _kinds(splits):
+        values = np.array([split.get(kind, 0.0) for _, split in splits])
+        shares = " / ".join(f"{v:.1%}" for v in values)
+        bars = ax.barh(
+            range(len(splits)), values, left=left, height=0.72, color=TYPE_COLORS[kind],
+            edgecolor="white", lw=1.5, label=f"{kind} {shares}",
+        )  # fmt: skip
+        for b, v in zip(bars, values, strict=True):
+            if v >= 0.06:
+                x, y = b.get_x() + v / 2, b.get_y() + b.get_height() / 2
+                ax.text(x, y, f"{v:.0%}", ha="center", va="center", fontsize=8, color=_ink(TYPE_COLORS[kind]))
+        left += values
+    ax.set_xlim(0, max(1.0, float(left.max())))
+    ax.set_yticks(range(len(splits)), [label if len(splits) > 1 else "" for label, _ in splits], fontsize=8)
+    ax.tick_params(length=0)
+    ax.set_xticks([])
+    ax.invert_yaxis()
+    for spine in ax.spines.values():
+        spine.set_visible(False)
     ax.legend(
-        wedges,
-        [short(k, 46) for k in weights],
-        loc="center left",
-        bbox_to_anchor=(1.0, 0.5),
-        fontsize=7,
-        frameon=False,
-    )
-    ax.set_title(title, fontsize=10)
-    ax.set_aspect("equal")
+        loc="upper left", bbox_to_anchor=(0, 0), ncols=4, fontsize=7.5, frameon=False, handlelength=1,
+        borderaxespad=0.3, columnspacing=1.4,
+    )  # fmt: skip
     return _png(fig)
+
+
+def _kinds(splits: list[tuple[str, dict[str, float]]]) -> list[str]:
+    return [k for k in ORDER if any(k in split for _, split in splits)]
+
+
+def _ink(color: str) -> str:
+    """White or dark text, whichever reads better on the colour."""
+    r, g, b = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+    return "white" if 0.299 * r + 0.587 * g + 0.114 * b < 140 else TEXT
+
+
+# -- share of risk --------------------------------------------------------------------------------
+MAX_RISK_ROWS = 10  # the holdings table has the rest
+
+
+def _risk_rows(a: PortfolioAnalysis, names: dict[str, str]) -> list[tuple[str, float, float]]:
+    """(name, weight, share of risk) in percent, the largest share of risk first."""
+    top = sorted(a.risk_share, key=lambda i: -a.risk_share[i])[:MAX_RISK_ROWS]
+    short = short_names(a.risk_share, names, 36)
+    return [(short[i], a.analysed[i] * 100, a.risk_share[i] * 100) for i in top]
+
+
+def risk_caption(a: PortfolioAnalysis) -> str:
+    if len(a.risk_share) <= MAX_RISK_ROWS:
+        return ""
+    return f"The {MAX_RISK_ROWS} largest shares of risk, out of {len(a.risk_share)} holdings."
+
+
+def risk_ui(report: Report, names: dict[str, str], i: int = 0) -> go.Figure:
+    """Each holding's weight beside its share of the portfolio's risk."""
+    rows = _risk_rows(report.portfolios[i], names)
+    labels = [r[0] for r in rows]
+    fig = go.Figure()
+    for name, k, color in (("Weight", 1, WEIGHT_COLOR), ("Share of risk", 2, COLORS[i])):
+        values = [r[k] for r in rows]
+        fig.add_trace(
+            go.Bar(
+                name=name, orientation="h", y=labels, x=values, marker_color=color,
+                text=[f"{v:.0f}%" for v in values], textposition="outside", cliponaxis=False,
+                hovertemplate="%{y}<br>" + name + ": %{x:.1f}%<extra></extra>",
+            )
+        )  # fmt: skip
+    fig.update_layout(
+        title=_panel_title(report, i, "weight and share of risk"),
+        barmode="group",
+        bargap=0.3,
+        height=130 + 48 * len(rows),
+        margin={"t": 50, "b": 10, "r": 40},
+        xaxis={"visible": False},
+        yaxis={"autorange": "reversed", "automargin": True},
+        legend={"orientation": "h", "y": -0.05, "traceorder": "normal"},
+    )
+    return fig
+
+
+def risk_png(report: Report, names: dict[str, str], i: int = 0) -> bytes:
+    rows = _risk_rows(report.portfolios[i], names)
+    fig, ax = plt.subplots(figsize=(4.41, 0.35 + 0.32 * len(rows)), layout="constrained")
+    y = np.arange(len(rows))
+    for name, k, color, off in (("Weight", 1, WEIGHT_COLOR, -0.19), ("Share of risk", 2, COLORS[i], 0.19)):
+        values = [r[k] for r in rows]
+        ax.barh(y + off, values, height=0.36, color=color, label=name)
+        for at, v in zip(y + off, values, strict=True):
+            ax.annotate(
+                f"{v:.0f}%", (v, at), xytext=(3 if v >= 0 else -3, 0), textcoords="offset points",
+                va="center", ha="left" if v >= 0 else "right", fontsize=7,
+            )  # fmt: skip
+    ax.axvline(0, color=RULE, lw=0.8)
+    low, high = min(0.0, *(r[2] for r in rows)), max(max(r[1:]) for r in rows)
+    ax.set_xlim(low * 1.3, high * 1.12)
+    ax.set_yticks(y, [r[0] for r in rows], fontsize=7.5, color=TEXT)
+    ax.tick_params(length=0)
+    ax.set_xticks([])
+    ax.invert_yaxis()
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    fig.legend(loc="outside upper left", ncols=2, fontsize=7.5, frameon=False, borderaxespad=0)
+    return _png(fig, tight=False)
 
 
 # -- volatility -----------------------------------------------------------------------------------
@@ -142,22 +271,23 @@ def vol_gauge_ui(report: Report) -> go.Figure:
 
 
 def vol_gauge_png(report: Report) -> bytes:
-    fig, ax = plt.subplots(figsize=(6.4, 1.0 + 0.45 * len(report.portfolios)))
+    """Small enough to sit beside the share-of-risk chart."""
+    n = len(report.portfolios)
+    fig, ax = plt.subplots(figsize=(2.6, 0.55 + 0.32 * n))
     for lo, hi, c, name in VOL_BANDS:
         ax.axvspan(lo, hi, color=c, alpha=0.35, lw=0)
-        ax.text((lo + hi) / 2, len(report.portfolios) - 0.35, name, ha="center", fontsize=7, color=MUTED)
+        ax.text((lo + hi) / 2, -0.62, name, ha="center", va="bottom", fontsize=7, color=MUTED)
     for i, a in enumerate(report.portfolios):
         v = a.annual_volatility * 100
-        ax.barh(i, v, height=0.35, color=COLORS[i])
-        ax.text(v + 0.6, i, f"{v:.1f}%", va="center", fontsize=8)
-    ax.set_yticks(range(len(report.portfolios)), [a.label for a in report.portfolios], fontsize=8)
+        ax.barh(i, min(v, 50), height=0.4, color=COLORS[i])
+        ax.text(min(v, 38) + 1, i, f"{v:.1f}%", va="center", fontsize=7.5)
+    ax.set_yticks(range(n), [a.label if n > 1 else "" for a in report.portfolios], fontsize=7.5)
     ax.set_xlim(0, 50)
-    ax.set_ylim(-0.6, len(report.portfolios) - 0.1)
-    ax.invert_yaxis()
-    ax.set_xlabel("Annual volatility (%)", fontsize=8)
-    ax.tick_params(axis="x", labelsize=7)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
+    ax.set_ylim(n - 0.5, -0.55)
+    ax.set_xlabel("Annual volatility (%)", fontsize=7.5)
+    ax.tick_params(labelsize=7, length=0)
+    for s in ax.spines.values():
+        s.set_visible(False)
     return _png(fig)
 
 
@@ -378,80 +508,6 @@ def histogram_png(report: Report) -> bytes:
     axes[0][0].set_ylabel("Likelihood", fontsize=8)
     axes[0][0].set_ylim(0, max(float(d.max()) for d in dens) * 1.45)  # room for the legend
     axes[0][0].set_xlim(grid[0], grid[-1])
-    return _png(fig)
-
-
-def _bar_series(report: Report, colors: list[str], shades: list[str]) -> list[tuple[str, list[float], str]]:
-    if report.is_comparison:
-        m = report.horizon_months
-        return [
-            (a.label, [a.horizons[m][r] * 100 for r in BAR_ROWS], colors[i])
-            for i, a in enumerate(report.portfolios)
-        ]
-    a = report.current
-    months = [m for m in TABLE_HORIZONS if m in a.horizons]
-    return [
-        (f"{m} months", [a.horizons[m][r] * 100 for r in BAR_ROWS], shades[i % 2])
-        for i, m in enumerate(months)
-    ]
-
-
-def _bars_title(report: Report) -> str:
-    if report.is_comparison:
-        return f"Possible returns over {report.horizon_months} months, side by side"
-    return "Possible returns by horizon"
-
-
-def _bar_pattern(report: Report, k: int) -> dict | None:
-    if not (report.is_comparison and k == 1):
-        return None
-    return {**PATTERN_B_UI, "fillmode": "overlay", "fgcolor": "rgba(255,255,255,0.6)", "solidity": 0.3}
-
-
-def bars_ui(report: Report) -> go.Figure:
-    fig = go.Figure(
-        [
-            go.Bar(
-                name=n, x=BAR_ROWS, y=v, marker_color=c,
-                marker_pattern=_bar_pattern(report, k),
-            )
-            for k, (n, v, c) in enumerate(_bar_series(report, COLORS, SHADES))
-        ]
-    )  # fmt: skip
-    fig.update_layout(
-        barmode="group",
-        title=_bars_title(report),
-        yaxis_title="Return (%)",
-        height=380,
-        margin={"t": 50},
-    )
-    return fig
-
-
-def bars_png(report: Report) -> bytes:
-    series = _bar_series(report, COLORS, SHADES)
-    fig, ax = plt.subplots(figsize=(7.0, 2.8))
-    width = 0.8 / len(series)
-    x = np.arange(len(BAR_ROWS))
-    for i, (n, v, c) in enumerate(series):
-        hatch = "///" if report.is_comparison and i == 1 else None
-        ax.bar(
-            x + (i - (len(series) - 1) / 2) * width,
-            v,
-            width,
-            color=c,
-            label=n,
-            hatch=hatch,
-            edgecolor="white",
-        )
-    ax.axhline(0, color="#555", lw=0.8)
-    ax.set_xticks(x, BAR_ROWS, fontsize=8)
-    ax.set_ylabel("Return (%)", fontsize=8)
-    ax.tick_params(labelsize=7)
-    ax.legend(fontsize=7, frameon=False)
-    ax.set_title(_bars_title(report), fontsize=10)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
     return _png(fig)
 
 

@@ -112,3 +112,21 @@ def test_sharpe_requires_positive_volatility():
 def test_projected_sharpe_known_value():
     # 12-month median return of 10%, volatility 20%, risk-free 5% -> (0.10 - 0.05) / 0.20
     assert metrics.projected_sharpe(0.10, 12, 0.20, 0.05) == pytest.approx(0.25)
+
+
+def test_risk_shares_of_independent_holdings_follow_weight_times_volatility_squared():
+    # Uncorrelated, equal weights, B twice as volatile as A: variances 1 and 4, so 20% and 80%.
+    r = pd.DataFrame({"A": [1, 1, -1, -1], "B": [2, -2, 2, -2]}) / 100
+    assert metrics.risk_shares(r, {"A": 0.5, "B": 0.5}) == pytest.approx({"A": 0.2, "B": 0.8})
+
+
+def test_risk_shares_add_to_one_and_an_offsetting_holding_is_negative():
+    r = pd.DataFrame({"A": [0.02, -0.02, 0.01, -0.01], "B": [-0.01, 0.01, -0.005, 0.005]})
+    shares = metrics.risk_shares(r, {"A": 0.8, "B": 0.2})
+    assert sum(shares.values()) == pytest.approx(1.0)
+    assert shares["B"] < 0 < 1 < shares["A"]
+
+
+def test_risk_shares_need_some_movement():
+    with pytest.raises(ValueError, match="volatility is zero"):
+        metrics.risk_shares(pd.DataFrame({"A": [0.0] * 5}), {"A": 1.0})

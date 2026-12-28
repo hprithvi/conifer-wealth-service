@@ -1,22 +1,33 @@
 import re
 import zlib
+from dataclasses import replace
 
 import pypdfium2
 import pytest
 
 from conifer_harness.analysis import analyse_portfolio, compare_portfolios
 from conifer_harness.prices import FramePrices, Listing
-from conifer_harness.report import BETTER_FILL, DISCLAIMER, TITLE, ReportContext, build_pdf, latin1
+from conifer_harness.report import (
+    BETTER_FILL,
+    DISCLAIMER,
+    TITLE,
+    ReportContext,
+    build_pdf,
+    holdings_table,
+    latin1,
+    verdict,
+)
 from tests.conftest import AS_OF, ISINS, synthetic_closes
 
 CURRENT = {"INF879O01027": 0.6, "INE040A01034": 0.3, "INE999X99999": 0.1}
 MODEL = {"INF879O01027": 0.3, "INF200K01T51": 0.2, "INF179K01CN1": 0.2, "INE009A01021": 0.3}
 RF = "RBI policy repo rate, 6.00% (configured, 2026-12-21)"
 SECTIONS = [
-    "1. Components",
-    "2. Volatility",
-    "3. Other risk and return measures",
-    "4. Possible future returns",
+    "1. Summary",
+    "2. What drives the risk",
+    "3. Possible outcomes",
+    "4. Holdings",
+    "5. Appendix",
 ]
 
 
@@ -67,12 +78,14 @@ def test_comparison_has_every_section_in_order(comparison):
     r, pdf = comparison
     t = text_of(pdf)
     assert latin1(TITLE) in t
-    assert in_order(t, SECTIONS + ["5. Comparison", "Data notes", "What these measures mean"])
+    assert in_order(t, SECTIONS + ["Data notes", "What these measures mean", "About this report"])
     for needle in (
         "Client: Client A",
         "Current: ",
         "Model: ",
-        "Possible returns over 12 months, side by side",
+        "Bad case over 12 months",
+        "Share of risk",
+        "Highlighted figures are where the model portfolio does better.",
         "Prepared by test-adviser-1@example.com",
         f"Prices as of {AS_OF}",
         "Daily volatility",
@@ -86,7 +99,7 @@ def test_comparison_has_every_section_in_order(comparison):
         "Model 12 m",
         "INE999X99999",
         "left out",
-        r.sentence[:40],
+        verdict(r)[0],
         "Smaller is better.",
         "Larger is better.",
         RF,
@@ -111,9 +124,11 @@ def test_single_portfolio_report_has_no_comparison(single):
     r, pdf = single
     t = text_of(pdf)
     assert in_order(t, SECTIONS + ["What these measures mean"])
-    assert "5. Comparison" not in t and "Model" not in t
+    assert "model portfolio" not in t and "Model" not in t
     assert "6 months" in t and "12 months" in t and "3 months" not in t
-    assert source_of(pdf).count("/Subtype /Image") >= 6  # donut, gauge, correlation, fan, histogram, bars
+    assert (
+        source_of(pdf).count("/Subtype /Image") >= 6
+    )  # fan, share of risk, gauge, histogram, asset types, correlation
 
 
 def test_correlation_left_out_above_six_holdings():
@@ -123,7 +138,7 @@ def test_correlation_left_out_above_six_holdings():
     r = analyse_portfolio({i: 1 / 8 for i in isins}, prices, simulations=500, seed=1, as_of=AS_OF)
     assert r.current.correlation is None
     t = text_of(build_pdf(r, ctx(prices, ["Eight funds"]), compress=False))
-    assert "not shown for portfolios with more than 6 analysed holdings" in t
+    assert "Not shown for portfolios with more than 6 analysed holdings" in t
 
 
 def test_disclaimer_on_every_page(comparison):
@@ -153,3 +168,65 @@ def test_latin1_replaces_symbols():
 def test_metric_names_link_to_the_glossary(comparison):
     _, pdf = comparison
     assert source_of(pdf).count("/Subtype /Link") >= 10  # every measure row, return row and glance row
+
+
+def test_page_one_holds_the_whole_summary(comparison, single):
+    for r, pdf in (comparison, single):
+        first, second = pages_of(pdf)[:2]
+        assert "1. Summary" in first and "Largest past fall" in first and "2. What drives" not in first
+        assert second.startswith("2. What drives the risk")
+        if r.is_comparison:
+            assert verdict(r)[0] in first
+
+
+def test_page_one_still_fits_with_many_holdings_and_long_names():
+    isins = [f"INF{n:03d}K01ZZ{n % 10}" for n in range(25)]
+    long = "An Extraordinarily Long Named Banking and Financial Services Opportunities Fund Series"
+    listings = [
+        Listing(i, "mutual_fund", None, f"{long} {n} - Direct Plan - Growth") for n, i in enumerate(isins)
+    ]
+    prices = FramePrices(synthetic_closes(isins), listings)
+    equal = {i: 1 / 25 for i in isins}
+    tilted = {**{i: 0.4 / 24 for i in isins[1:]}, isins[0]: 0.5, "INE999X99999": 0.1}
+    r = compare_portfolios(tilted, equal, prices, simulations=500, seed=1, as_of=AS_OF)
+    c = ReportContext(
+        "Client A", ["long title " * 20, "Equal"], {x.isin: x.name for x in listings},
+        {x.isin: x for x in listings}, "adviser@example.com", RF,
+    )  # fmt: skip
+    pages = pages_of(build_pdf(r, c, compress=False))
+    assert "Largest past fall" in pages[0] and pages[1].startswith("2. What drives the risk")
+    assert "The 10 largest shares of risk, out of 25 holdings." in pages[1]
+
+
+def test_holdings_table_reads_across_a_comparison(comparison, prices):
+    r, _ = comparison
+    header, rows, portfolio = holdings_table(r, ctx(prices, ["a", "b"]))
+    assert header[2:] == [
+        "Current\nweight",
+        "Model\nweight",
+        "Current\nshare of risk",
+        "Model\nshare of risk",
+    ]
+    assert portfolio == [None, None, 0, 1, 0, 1]
+    by_name = {row[0]: row[2:] for row in rows}
+    assert by_name["INE999X99999"] == ["10.0%", "-", "left out", "-"]
+    assert "INE999X99999 Other 10.0%" in text_of(comparison[1])  # as in the asset type bar, not a guess
+    assert by_name["Infosys Limited"][0] == "-" and by_name["Infosys Limited"][1] == "30.0%"
+    assert len(rows) == len(set(CURRENT) | set(MODEL))
+
+
+@pytest.mark.parametrize(
+    ("level", "headline"),
+    [
+        ("more risky", "The model portfolio is more risky than the current one"),
+        ("about equally risky", "The model portfolio is about as risky as the current one"),
+    ],
+)
+def test_verdict_headline_and_who_does_better(comparison, level, headline):
+    r = replace(
+        comparison[0], verdict=level, better_on=["bad-case (10th percentile) return"], worse_on=["volatility"]
+    )
+    head, lines, note = verdict(r)
+    assert head == headline and lines == [(0, "volatility"), (1, "bad-case return")]
+    assert note.endswith(DISCLAIMER)
+    assert "No measure differs by much." in verdict(replace(r, better_on=[], worse_on=[]))[2]

@@ -15,7 +15,8 @@ HIGHER, LOWER = "higher", "lower"
 
 
 def pct(x: float, signed: bool = False, places: int = 1) -> str:
-    return f"{x:+.{places}%}" if signed else f"{x:.{places}%}"
+    shown = f"{x:+.{places}%}" if signed else f"{x:.{places}%}"
+    return shown if signed or shown.strip("-0.%") else shown.lstrip("-")  # no "-0.0%"
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,8 @@ def return_measures(months: int) -> list[Measure]:
     ]
 
 
+RISK_SHARE = "Share of risk"
+
 EXTRA_GLOSSARY = [
     (
         "Possible returns (bottom 10%, median, top 10%)",
@@ -143,6 +146,12 @@ EXTRA_GLOSSARY = [
     (
         "Chance of a loss",
         "The share of the 10,000 simulated futures that end below zero over the period. Smaller is better.",
+    ),
+    (
+        RISK_SHARE,
+        "How much of the portfolio's ups and downs come from one holding, out of 100%. A share well above "
+        "the holding's weight means it adds more than its part of the risk. A negative share means it "
+        "tends to rise when the rest falls, which steadies the portfolio.",
     ),
     (
         "Fan chart",
@@ -216,10 +225,27 @@ def at_a_glance(report) -> list[tuple[str, list[str], int | None]]:
     return out
 
 
+def key_figures(report: Report) -> list[tuple[str, list[str], int | None]]:
+    """The strip at the top of the report: the at-a-glance figures, then two about the past."""
+    out = at_a_glance(report)
+    for label, key in (("Annual volatility", "annual_vol"), ("Largest past fall", "max_drawdown")):
+        [row] = rows_for(report, [m for m in VOLATILITY + OTHER if m.key == key])
+        out.append((label, row.values, {1: 1, -1: 0}.get(row.winner)))
+    return out
+
+
+def risk_measures() -> list[Measure]:
+    """The measures shown beside each holding's share of the risk; the appendix has them all."""
+    keys = ("annual_vol", "max_drawdown", "spread", "independence", "offset")
+    return [m for m in VOLATILITY + OTHER if m.key in keys]
+
+
 def glossary_term(label: str) -> str | None:
     """The glossary entry a metric name links to, or None."""
-    if label in {m.label for m in VOLATILITY + OTHER} or label == "Chance of a loss":
+    if label in {m.label for m in VOLATILITY + OTHER} or label in ("Chance of a loss", RISK_SHARE):
         return label
+    if label in {m.label.split(" (")[0] for m in risk_measures()}:  # the short names used in section 2
+        return next(m.label for m in risk_measures() if m.label.split(" (")[0] == label)
     returns = {label for label, _ in PERCENTILE_ROWS}
     if label in returns or label in {g[0] for g in GLANCE[:3]}:
         return EXTRA_GLOSSARY[0][0]

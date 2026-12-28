@@ -1,8 +1,10 @@
 """The portfolio analysis report as a PDF, built in memory with fpdf2 and matplotlib charts.
 
-Sections, in order: components, volatility, other measures, possible future returns, the
-comparison (two portfolios only), data notes and what the measures mean. In a comparison the
-model's figure is highlighted wherever it does better. Colours and font are the app's (theme.py).
+Page 1 stands on its own: what stands out, the key figures and the range of outcomes, opening with
+the verdict when two portfolios are compared. Then what drives the risk, the possible outcomes and
+the holdings, and an appendix with every measure, the data notes and what the measures mean. In a
+comparison's tables the model's figure is highlighted wherever it does better. Colours and font are
+the app's (theme.py).
 
 The PDF holds the client's nickname, never a real name or PAN, and nothing from the CAS beyond
 the holdings' weights.
@@ -13,29 +15,40 @@ from __future__ import annotations
 import io
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from conifer.engine.compare import Verdict
 from fpdf import FPDF
 
 from conifer_harness import charts, theme
-from conifer_harness.analysis import PERCENTILE_ROWS, TABLE_HORIZONS, Report
+from conifer_harness.analysis import MAX_CORRELATION_ASSETS, PERCENTILE_ROWS, TABLE_HORIZONS, Report
 from conifer_harness.classify import asset_type, split_by_type
+from conifer_harness.findings import Finding, cut_middle, findings, short_names
 from conifer_harness.measures import (
     OTHER,
+    RISK_SHARE,
     VOLATILITY,
     Row,
-    at_a_glance,
     glossary,
     glossary_term,
+    key_figures,
     pct,
     return_measures,
+    risk_measures,
     rows_for,
 )
 from conifer_harness.prices import Listing
 
 TITLE = "Conifer Wealth \u2013 Portfolio Analysis Report"
 DISCLAIMER = "This is analysis, not investment advice."
+HOW_TO_READ_RISK = (
+    "Share of risk is how much of the portfolio's ups and downs come from a holding. When it is well above "
+    "the holding's weight, that holding adds more than its part of the risk."
+)
+SCORES_TEXT = "Spread, independence and offset run from 0 to 100. Higher means better diversified."
+SAVED_WEIGHTS = "Weights are as saved. Shares of risk cover only the holdings that could be analysed."
+BAND = 18.0  # height of the evergreen band on page 1, in mm
 
 
 def _rgb(color: str, alpha: float = 1.0) -> tuple[int, int, int]:
@@ -51,10 +64,11 @@ LINK = _rgb(theme.GREEN_DARK)
 TEXT = _rgb(theme.TEXT)
 MUTED = _rgb(theme.MUTED)
 RULE = _rgb(theme.RULE)
+PANEL = _rgb(theme.PANEL)
 # Portfolio A is green and B blue, tinted as in the app's report tables.
 MARK = (_rgb(theme.GREEN), _rgb(theme.BLUE))
 COL_FILL = (_rgb(theme.GREEN, 0.07), _rgb(theme.BLUE, 0.07))
-BETTER_FILL_A = _rgb(theme.GREEN, 0.18)  # where Portfolio A does better (At a glance only)
+BETTER_FILL_A = _rgb(theme.GREEN, 0.18)  # where Portfolio A does better
 BETTER_FILL = _rgb(theme.BLUE, 0.18)  # where the model (Portfolio B) does better, with bold text
 REPLACEMENTS = {
     "\u2013": "-",
@@ -139,8 +153,14 @@ class _Pdf(FPDF):
         self.set_text_color(*TEXT)
 
 
-def _fit(pdf: FPDF, text: str, width: float) -> str:
+def _fit(pdf: FPDF, text: str, width: float, middle: bool = False) -> str:
+    """Shortened to the width, at the end or in the middle."""
     text = latin1(text)
+    if middle:
+        whole = text
+        while pdf.get_string_width(text) > width - 2 and len(text) > 12:
+            text = cut_middle(whole, len(text) - 1)
+        return text
     while pdf.get_string_width(text) > width - 2 and len(text) > 4:
         text = text[:-4] + "..."
     return text
@@ -154,37 +174,24 @@ def _table(
     fills: list[list[bool]] | None = None,
     portfolio: list[int | None] | None = None,
     link_metrics: bool = False,
+    text_columns: tuple[int, ...] = (0,),
 ) -> None:
-    """portfolio[c] is 0 for a Portfolio A column, 1 for B: those carry the portfolio's marker, a
-    coloured top line and a tint. With link_metrics, first-column metric names link to their
-    glossary entry."""
+    """Drawn from the current x. Every column is right-aligned but the text_columns. portfolio[c] is 0
+    for a Portfolio A column, 1 for B: those carry the portfolio's marker, a coloured top line and a
+    tint. With link_metrics, first-column metric names link to their glossary entry."""
     portfolio = portfolio or [None] * len(header)
     links: dict[str, int] = getattr(pdf, "glossary_links", {})
+    left = pdf.get_x()
     if pdf.get_y() + 7 + 6 * min(len(rows), 4) > pdf.h - 22:  # keep the header with its first rows
         pdf.add_page()
-    pdf.set_font(theme.FONT, "B", 8.5)
-    pdf.set_text_color(*MUTED)
-    pdf.set_draw_color(*RULE)
-    for h, w, p in zip(header, widths, portfolio, strict=True):
-        x, y = pdf.get_x(), pdf.get_y()
-        if p is None:
-            pdf.cell(w, 7, _fit(pdf, h, w), border="B")
-            continue
-        pdf.set_fill_color(*COL_FILL[p])
-        pdf.cell(w, 7, "", border="B", fill=True)
-        pdf.set_fill_color(*MARK[p])
-        pdf.rect(x, y, w, 0.5, style="F")
-        if p == 0:  # a circle for A and a square for B, as on screen
-            pdf.ellipse(x + 1.2, y + 2.6, 2, 2, style="F")
-        else:
-            pdf.rect(x + 1.2, y + 2.6, 2, 2, style="F")
-        pdf.set_xy(x + 3.4, y)
-        pdf.cell(w - 3.4, 7, _fit(pdf, h, w - 3.4))
-    pdf.set_text_color(*TEXT)
-    pdf.ln(7)
+        pdf.set_x(left)
+    _table_header(pdf, header, widths, portfolio, text_columns)
     for r, row in enumerate(rows):
         if pdf.get_y() > pdf.h - 28:
             pdf.add_page()
+            pdf.set_x(left)
+            _table_header(pdf, header, widths, portfolio, text_columns)
+        pdf.set_x(left)
         for c, (value, w) in enumerate(zip(row, widths, strict=True)):
             hit = bool(fills and fills[r][c])
             p = portfolio[c]
@@ -197,14 +204,65 @@ def _table(
             link = links.get(term, "") if term else ""
             if link:
                 pdf.set_text_color(*LINK)
-            pdf.cell(w, 6, _fit(pdf, value, w), border="B", fill=hit or p is not None, link=link)
+            pdf.cell(
+                w, 6, _fit(pdf, value, w, middle=c == 0), border="B", fill=hit or p is not None,
+                link=link,
+                align="L" if c in text_columns else "R",
+            )  # fmt: skip
             pdf.set_text_color(*TEXT)
         pdf.ln()
     pdf.set_font(theme.FONT, "", 9)
 
 
-def _heading(pdf: FPDF, text: str, size: float = 15) -> None:
-    if pdf.get_y() > pdf.h - 60:
+def _table_header(
+    pdf: FPDF,
+    header: list[str],
+    widths: list[float],
+    portfolio: list[int | None],
+    text_columns: tuple[int, ...],
+) -> None:
+    """A header with a line break in it gets two lines."""
+    left = pdf.get_x()
+    lines = max(h.count("\n") for h in header) + 1
+    height = 3 + 4 * lines
+    pdf.set_font(theme.FONT, "B", 8.5)
+    pdf.set_text_color(*MUTED)
+    pdf.set_draw_color(*RULE)
+    for c, (h, w, p) in enumerate(zip(header, widths, portfolio, strict=True)):
+        x, y = pdf.get_x(), pdf.get_y()
+        align = "L" if c in text_columns else "R"
+        if p is None:
+            pdf.cell(w, height, "", border="B")
+            pdf.set_xy(x, y + 4 * (lines - 1))  # on the last line, next to its figures
+            pdf.cell(w, 7, _fit(pdf, h, w), align=align)
+            pdf.set_xy(x + w, y)
+            continue
+        pdf.set_fill_color(*COL_FILL[p])
+        pdf.cell(w, height, "", border="B", fill=True)
+        pdf.set_fill_color(*MARK[p])
+        pdf.rect(x, y, w, 0.5, style="F")
+        _mark(pdf, p, x + 1.2, y + 2.6)
+        for n, part in enumerate(h.split("\n")):
+            pdf.set_xy(x + 3.4, y + 4 * n)
+            pdf.cell(w - 3.4, 7, _fit(pdf, part, w - 3.4), align=align)
+        pdf.set_xy(x + w, y)
+    pdf.set_text_color(*TEXT)
+    pdf.ln(height)
+    pdf.set_x(left)
+
+
+def _mark(pdf: FPDF, p: int, x: float, y: float) -> None:
+    """A circle for A and a square for B, as on screen."""
+    pdf.set_fill_color(*MARK[p])
+    if p == 0:
+        pdf.ellipse(x, y, 2, 2, style="F")
+    else:
+        pdf.rect(x, y, 2, 2, style="F")
+
+
+def _heading(pdf: FPDF, text: str, size: float = 15, room: float = 60) -> None:
+    """On a new page if there isn't room below for what it introduces."""
+    if pdf.get_y() > pdf.h - room:
         pdf.add_page()
     pdf.ln(3)
     pdf.set_font(theme.FONT, "B", size)
@@ -215,91 +273,245 @@ def _heading(pdf: FPDF, text: str, size: float = 15) -> None:
     pdf.set_font(theme.FONT, "", 9)
 
 
-def _para(pdf: FPDF, text: str, size: float = 9) -> None:
+def _para(pdf: FPDF, text: str, size: float = 9, width: float = 0) -> None:
     pdf.set_font(theme.FONT, "", size)
-    pdf.multi_cell(0, 4.6, latin1(text), align="L", new_x="LMARGIN", new_y="NEXT")
+    x = pdf.get_x()
+    pdf.multi_cell(width, 0.51 * size, latin1(text), align="L", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(x)
 
 
-def _image(pdf: FPDF, png: bytes, width: float) -> None:
-    # Height from the PNG header so a page break can come before an image rather than through it.
-    w_px = int.from_bytes(png[16:20], "big")
-    h_px = int.from_bytes(png[20:24], "big")
-    height = width * h_px / w_px
+def _shape(png: bytes) -> float:
+    """Height over width, from the PNG header."""
+    return int.from_bytes(png[20:24], "big") / int.from_bytes(png[16:20], "big")
+
+
+def _image(pdf: FPDF, png: bytes, width: float, x: float | None = None) -> None:
+    """Centred unless x is given. A page break can come before an image but never through it; one that
+    nearly fits is made a little smaller instead."""
+    room = pdf.h - 20.5 - pdf.get_y()
+    if 0.8 * width * _shape(png) <= room:
+        width = min(width, room / _shape(png))
+    height = width * _shape(png)
     if pdf.get_y() + height > pdf.h - 20:
         pdf.add_page()
-    x = (pdf.w - width) / 2
-    pdf.image(io.BytesIO(png), x=x, w=width)
+    pdf.image(io.BytesIO(png), x=(pdf.w - width) / 2 if x is None else x, w=width, h=height)
     pdf.ln(2)
 
 
-def _measure_table(pdf: FPDF, report: Report, rows: list[Row]) -> None:
+# -- page 1 ---------------------------------------------------------------------------------------
+def _masthead(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
+    """A slim evergreen band, then who the report is about. The right of the band is where a firm's
+    name, logo and ARN can go; until then it says who prepared the report."""
+    pdf.set_fill_color(*FIELD)
+    pdf.rect(0, 0, pdf.w, BAND, style="F")
+    pdf.set_text_color(*ON_FIELD)
+    pdf.set_font(theme.FONT, "B", 14)
+    pdf.set_char_spacing(-0.3)
+    pdf.set_xy(pdf.l_margin, 0)
+    pdf.cell(118, BAND, latin1(TITLE))
+    pdf.set_char_spacing(0)
+    pdf.set_font(theme.FONT, "", 8.5)
+    pdf.set_text_color(*ON_FIELD_SOFT)
+    pdf.cell(0, BAND, _fit(pdf, f"Prepared by {ctx.prepared_by}", pdf.epw - 118), align="R")
+    pdf.set_text_color(*TEXT)
+    pdf.set_xy(pdf.l_margin, BAND + 4)
+    pdf.set_font(theme.FONT, "B", 11)
+    pdf.cell(110, 6, _fit(pdf, f"Client: {ctx.client}", 110))
+    pdf.set_font(theme.FONT, "", 8.5)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(0, 6, f"Prices as of {report.prices_as_of}", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(*TEXT)
+    for i, (a, title) in enumerate(zip(report.portfolios, ctx.titles, strict=True)):
+        line = f"{a.label}: {title}" if report.is_comparison else f"Portfolio: {title}"
+        if report.is_comparison:
+            _mark(pdf, i, pdf.l_margin + 1, pdf.get_y() + 1.5)
+            pdf.set_x(pdf.l_margin + 4)
+        pdf.cell(0, 5, _fit(pdf, line, pdf.epw - 4), new_x="LMARGIN", new_y="NEXT")
+
+
+def _summary(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
+    """Findings, key figures and the range of outcomes: everything on page 1."""
+    _heading(pdf, "1. Summary")
+    if report.is_comparison:
+        _verdict(pdf, report)
+    _findings(pdf, report, findings(report, ctx.names))
+    _figures(pdf, report)
+    _para(
+        pdf,
+        f"Returns and the chance of a loss are simulated over {report.horizon_months} months. Volatility "
+        f"and the largest past fall are from {report.history_start} to {report.history_end}."
+        + (" The better figure in each box is in bold." if report.is_comparison else ""),
+        7.5,
+    )
+    pdf.ln(2)
+    png = charts.fan_png(report)
+    room = pdf.h - 21 - pdf.get_y()  # shrinks to what is left, so the summary stays on one page
+    _image(pdf, png, min(172, room / _shape(png)))
+
+
+def verdict(report: Report) -> tuple[str, list[tuple[int, str]], str]:
+    """The verdict as a headline, what each portfolio does better on (by index), and a note."""
+    level = "about as risky as" if report.verdict == Verdict.SIMILAR else f"{report.verdict} than"
+    headline = f"The model portfolio is {level} the current one"
+    # the engine's names carry a detail the key figures already give
+    current, model = (
+        ", ".join(x.replace(" (10th percentile)", "") for x in better)
+        for better in (report.worse_on, report.better_on)
+    )
+    lines = [(i, text) for i, text in enumerate((current, model)) if text]
+    note = f"Based on past data. {DISCLAIMER}"
+    if not lines:
+        note = f"No measure differs by much. {note}"
+    return headline, lines, note
+
+
+def _verdict(pdf: FPDF, report: Report) -> None:
+    headline, lines, note = verdict(report)
+    top, height = pdf.get_y(), 15.5 + 5 * len(lines)
+    pdf.set_fill_color(*PANEL)
+    pdf.rect(pdf.l_margin, top, pdf.epw, height, style="F")
+    pdf.set_xy(pdf.l_margin + 2, top + 2)
+    pdf.set_font(theme.FONT, "B", 13)
+    pdf.cell(0, 6, latin1(headline))
+    pdf.set_xy(pdf.l_margin + 2, top + 9)
+    for i, text in lines:
+        _mark(pdf, i, pdf.l_margin + 3, pdf.get_y() + 1.5)
+        pdf.set_x(pdf.l_margin + 6)
+        pdf.set_font(theme.FONT, "", 9)
+        line = f"{report.portfolios[i].label} does better on {text}"
+        pdf.cell(0, 5, _fit(pdf, line, pdf.epw - 8), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(pdf.l_margin + 2)
+    pdf.set_font(theme.FONT, "", 7.5)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(0, 4.5, latin1(note))
+    pdf.set_text_color(*TEXT)
+    pdf.set_xy(pdf.l_margin, top + height + 3)
+
+
+def _findings(pdf: FPDF, report: Report, found: list[Finding]) -> None:
+    """Two to a row, each under a rule: a title, a line for each portfolio with its figure on the
+    right, and how to read it."""
+    gap = 8.0
+    width = (pdf.epw - gap) / 2
+    for n in range(0, len(found), 2):
+        top = bottom = pdf.get_y()
+        for k, f in enumerate(found[n : n + 2]):
+            _finding(pdf, report, f, pdf.l_margin + k * (width + gap), top, width)
+            bottom = max(bottom, pdf.get_y())
+        pdf.set_xy(pdf.l_margin, bottom + 3)
+
+
+def _finding(pdf: FPDF, report: Report, f: Finding, x: float, y: float, width: float) -> None:
+    pdf.set_draw_color(*RULE)
+    pdf.line(x, y, x + width, y)
+    pdf.set_xy(x, y + 1.5)
+    pdf.set_font(theme.FONT, "B", 10)
+    pdf.cell(width, 5.5, _fit(pdf, f.title, width))
+    pdf.set_xy(x, y + 7.5)
+    for line in f.lines:
+        at = pdf.get_y()
+        pdf.set_font(theme.FONT, "B", 9)
+        figure = pdf.get_string_width(latin1(line.figure)) + 3
+        pdf.set_xy(x + width - figure, at)
+        pdf.cell(figure, 4.6, latin1(line.figure), align="R")
+        indent, text = 0.0, line.text
+        if line.portfolio is not None:
+            _mark(pdf, line.portfolio, x + 1, at + 1.3)
+            indent, text = 3.5, f"{report.portfolios[line.portfolio].label}: {text}"
+        pdf.set_xy(x + indent, at)
+        pdf.set_font(theme.FONT, "", 9)
+        pdf.multi_cell(width - indent - figure, 4.6, latin1(text), align="L")
+        pdf.set_xy(x, max(pdf.get_y(), at + 4.6) + 0.6)
+    pdf.set_font(theme.FONT, "", 7.5)
+    pdf.set_text_color(*MUTED)
+    pdf.multi_cell(width, 3.8, latin1(f.note), align="L", new_x="LEFT", new_y="NEXT")
+    pdf.set_text_color(*TEXT)
+
+
+def _figures(pdf: FPDF, report: Report) -> None:
+    """The key figures in one row of boxes, with a line for each portfolio."""
+    items = key_figures(report)
+    gap = 2.0
+    width = (pdf.epw - gap * (len(items) - 1)) / len(items)
+    top, line = pdf.get_y(), 6.5
+    height = 11 + line * len(report.portfolios)
+    for n, (label, shown, best) in enumerate(items):
+        x = pdf.l_margin + n * (width + gap)
+        pdf.set_fill_color(*PANEL)
+        pdf.rect(x, top, width, height, style="F")
+        pdf.set_xy(x, top + 1.5)
+        pdf.set_font(theme.FONT, "", 7.5)
+        pdf.set_text_color(*MUTED)
+        pdf.multi_cell(width, 3.6, latin1(label), align="L")
+        pdf.set_text_color(*TEXT)
+        for i, value in enumerate(shown):
+            y = top + 9.5 + i * line
+            if report.is_comparison:
+                _mark(pdf, i, x + 1.5, y + 2.2)
+            pdf.set_xy(x + (4 if report.is_comparison else 0), y)
+            pdf.set_font(theme.FONT, "B" if best == i or not report.is_comparison else "", 12)
+            pdf.cell(width - 4, line, latin1(value))
+    pdf.set_xy(pdf.l_margin, top + height + 1.5)
+
+
+# -- the evidence ---------------------------------------------------------------------------------
+def _measure_table(pdf: FPDF, report: Report, rows: list[Row], widths: tuple[float, float]) -> None:
+    """widths: of the measure's name, and of each value."""
+    body = [[r.label, *r.values] for r in rows]
     if report.is_comparison:
         header = ["Measure"] + [a.label for a in report.portfolios]
         fills = [[False, False, r.winner == 1] for r in rows]
-        _table(pdf, header, [[r.label, *r.values] for r in rows], [90, 45, 45], fills, [None, 0, 1], True)
+        _table(pdf, header, body, [widths[0], widths[1], widths[1]], fills, [None, 0, 1], True)
     else:
-        _table(
-            pdf, ["Measure", "Value"], [[r.label, r.values[0]] for r in rows], [110, 70], link_metrics=True
-        )
+        _table(pdf, ["Measure", "Value"], body, list(widths), link_metrics=True)
 
 
-def _components(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
-    _heading(pdf, "1. Components")
-    for a, title in zip(report.portfolios, ctx.titles, strict=True):
+def _risk(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
+    """The charts on the left; the figures, and how to read them, on the right."""
+    pdf.add_page()
+    _heading(pdf, "2. What drives the risk")
+    top, page, chart = pdf.get_y(), pdf.page_no(), 112
+    for i, a in enumerate(report.portfolios):
         if report.is_comparison:
-            _heading(pdf, f"{a.label}: {title}", 11)
-        left_out = {e.isin: e.reason for e in a.excluded}
-        rows = [
-            [
-                ctx.names.get(i, i),
-                asset_type(ctx.listings.get(i), ctx.names.get(i, "")),
-                pct(w),
-                "left out" if i in left_out else "analysed",
-            ]
-            for i, w in sorted(a.saved.items(), key=lambda t: -t[1])
-        ]
-        _table(pdf, ["Holding", "Type", "Weight", "Status"], rows, [100, 34, 22, 24])
-        by_type = split_by_type(a.saved, ctx.listings)
-        pdf.ln(2)
-        _table(pdf, ["Asset type", "Share"], [[k, pct(v)] for k, v in by_type.items()], [60, 30])
-        alloc = {ctx.names.get(i, i): w for i, w in sorted(a.saved.items(), key=lambda t: -t[1])}
-        if len(alloc) > 10:
-            top = dict(list(alloc.items())[:9])
-            top["Other holdings"] = sum(list(alloc.values())[9:])
-            alloc = top
-        pdf.ln(3)
-        _image(pdf, charts.donut_png(alloc, f"{a.label} allocation"), 165)
+            _mark(pdf, i, pdf.l_margin + 1, pdf.get_y() + 1.5)
+            pdf.set_x(pdf.l_margin + 4)
+        pdf.set_font(theme.FONT, "B", 9)
+        what = f"{a.label}: weight and share of risk" if report.is_comparison else "Weight and share of risk"
+        pdf.cell(chart - 4, 5, _fit(pdf, what, chart - 4), new_x="LMARGIN", new_y="NEXT")
+        _image(pdf, charts.risk_png(report, ctx.names, i), chart, pdf.l_margin)
+        if charts.risk_caption(a):
+            _para(pdf, charts.risk_caption(a), 8, chart)
+            pdf.ln(2)
+    bottom = pdf.get_y()
 
-
-def _volatility(pdf: FPDF, report: Report) -> None:
-    _heading(pdf, "2. Volatility")
-    _measure_table(pdf, report, rows_for(report, VOLATILITY))
+    side, normal = pdf.l_margin + chart + 6, pdf.l_margin
+    room = pdf.epw - chart - 6
+    pdf.set_xy(side, top)
+    pdf.set_left_margin(side)
+    value = 22 if report.is_comparison else 18
+    names = room - value * len(report.portfolios)
+    rows = [replace(r, label=r.label.split(" (")[0]) for r in rows_for(report, risk_measures())]
+    _measure_table(pdf, report, rows, (names, value))
     pdf.ln(2)
-    _image(pdf, charts.vol_gauge_png(report), 150)
+    _image(pdf, charts.vol_gauge_png(report), room, side)
+    _para(pdf, how_to_read_risk(report), 8)
+    pdf.ln(1)
+    _para(pdf, SCORES_TEXT, 8)
+    pdf.set_left_margin(normal)
+    if pdf.page_no() == page:
+        pdf.set_y(max(bottom, pdf.get_y()))
+    pdf.ln(2)
 
 
-def _other(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
-    _heading(pdf, "3. Other risk and return measures")
-    _measure_table(pdf, report, rows_for(report, OTHER))
-    for a in report.portfolios:
-        title = (
-            f"{a.label}: how the holdings move together"
-            if report.is_comparison
-            else ("How the holdings move together")
-        )
-        if a.correlation is None:
-            if len(a.weights) > 1:
-                pdf.ln(1)
-                _para(pdf, f"{title}: not shown for portfolios with more than 6 analysed holdings.", 8)
-            continue
-        _heading(pdf, title, 11)
-        _image(pdf, charts.correlation_png(a.correlation, ctx.names, ""), 115)
-        for line in charts.correlation_key(a.correlation, ctx.names):
-            _para(pdf, line, 8)
+def how_to_read_risk(report: Report) -> str:
+    text = HOW_TO_READ_RISK
+    if any(a.excluded for a in report.portfolios):
+        text += " Weights here are scaled up to 100% after leaving out holdings without usable prices."
+    return text
 
 
 def _future(pdf: FPDF, report: Report) -> None:
-    _heading(pdf, "4. Possible future returns")
+    _heading(pdf, "3. Possible outcomes", room=80)
     _para(
         pdf,
         f"From {report.portfolios[0].simulation['simulations']:,} simulations built from real price "
@@ -320,58 +532,136 @@ def _future(pdf: FPDF, report: Report) -> None:
             rows.append(vals)
             fills.append(hits)
         portfolio = [None] + [i for _ in months for i in range(len(report.portfolios))]
-        _table(pdf, header, rows, [36] + [24] * (2 * len(months)), fills, portfolio, True)
+        _table(pdf, header, rows, [pdf.epw - 144] + [36] * 4, fills, portfolio, True)
+        _para(pdf, "Highlighted figures are where the model portfolio does better.", 8)
     else:
         a = report.current
         rows = [[label] + [pct(a.horizons[m][label], True) for m in months] for label, _ in PERCENTILE_ROWS]
-        header = ["Outcome"] + [f"{m} months" for m in months]
-        _table(pdf, header, rows, [60] + [40] * len(months), link_metrics=True)
-    pdf.ln(2)
-    _para(pdf, f"At a glance ({report.horizon_months} months):", 8.5)
-    glance = at_a_glance(report)
-    labels = [a.label for a in report.portfolios]
-    _table(
-        pdf,
-        ["", *labels],
-        [[label, *shown] for label, shown, _ in glance],
-        [60] + [40] * len(labels),
-        [[False, *[best == i for i in range(len(labels))]] for _, _, best in glance],
-        [None, *(range(len(labels)) if report.is_comparison else [None])],
-        True,
-    )
-    pdf.ln(2)
-    if report.is_comparison:
-        _para(
-            pdf,
-            f"Possible returns over {report.horizon_months} months, side by side (same scale in each row):",
-            8.5,
-        )
-    _image(pdf, charts.fan_png(report), 175)
+        _table(pdf, ["Outcome"] + [f"{m} months" for m in months], rows, [60, 40, 40], link_metrics=True)
+    pdf.ln(3)
     _image(pdf, charts.histogram_png(report), 175)
-    _image(pdf, charts.bars_png(report), 175)
 
 
-def _comparison(pdf: FPDF, report: Report) -> None:
-    _heading(pdf, "5. Comparison")
-    _para(pdf, report.sentence or "")
-    if report.better_on:
-        _para(pdf, "Where the model does better: " + ", ".join(report.better_on) + ".")
-    if report.worse_on:
-        _para(pdf, "Where the current portfolio does better: " + ", ".join(report.worse_on) + ".")
-    _para(pdf, "Highlighted figures in this report are where the model portfolio does better.", 8)
+def _holdings(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
+    _heading(pdf, "4. Holdings")
+    _image(pdf, charts.types_png(type_splits(report, ctx)), 175)
+    n = len(report.portfolios)
+    numbers = [21.0] * n + [26.0] * n  # weights, then shares of risk
+    widths = [pdf.epw - 25 - sum(numbers), 25.0, *numbers]
+    # A name too long for its column loses "Direct Plan - Growth" before anything else.
+    pdf.set_font(theme.FONT, "", 8.5)
+    names = {i: ctx.names.get(i, i) for a in report.portfolios for i in a.saved}
+    brief = short_names(names, names, 60)
+    names = {i: x if pdf.get_string_width(latin1(x)) < widths[0] - 2 else brief[i] for i, x in names.items()}
+    header, rows, portfolio = holdings_table(report, ctx, names)
+    _table(pdf, header, rows, widths, portfolio=portfolio, text_columns=(0, 1))
+    if any(a.excluded for a in report.portfolios):
+        pdf.ln(1)
+        _para(pdf, SAVED_WEIGHTS, 8)
 
 
-def _notes(pdf: FPDF, report: Report, ctx: ReportContext, number: int) -> None:
+def type_splits(report: Report, ctx: ReportContext) -> list[tuple[str, dict[str, float]]]:
+    return [(a.label, split_by_type(a.saved, ctx.listings, ctx.names)) for a in report.portfolios]
+
+
+def holdings_table(
+    report: Report, ctx: ReportContext, shown: dict[str, str] | None = None
+) -> tuple[list[str], list[list[str]], list[int | None]]:
+    """Header, rows and each column's portfolio, for the screen and the PDF. A comparison has one row
+    per holding in either portfolio, so what differs can be read across. shown: names to print, when
+    they differ from the full ones."""
+    shown = shown or ctx.names
+    many = report.is_comparison
+    header, portfolio = ["Holding", "Type"], [None, None]
+    for what in ("weight", RISK_SHARE.lower()):
+        for i, a in enumerate(report.portfolios):
+            header.append(f"{a.label}\n{what}" if many else what.capitalize())
+            portfolio.append(i if many else None)
+    isins = sorted(
+        set().union(*(a.saved for a in report.portfolios)),
+        key=lambda i: ([-a.saved.get(i, 0.0) for a in report.portfolios], ctx.names.get(i, i)),
+    )
+    rows = []
+    for i in isins:
+        row = [shown.get(i, i), asset_type(ctx.listings.get(i), ctx.names.get(i, ""))]
+        row += [pct(a.saved[i]) if i in a.saved else "-" for a in report.portfolios]
+        for a in report.portfolios:
+            row.append(pct(a.risk_share[i]) if i in a.risk_share else "left out" if i in a.saved else "-")
+        rows.append(row)
+    return header, rows, portfolio
+
+
+# -- the appendix ---------------------------------------------------------------------------------
+def _appendix(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
+    pdf.add_page()
+    _heading(pdf, "5. Appendix")
+    _heading(pdf, "All measures", 11)
+    _measure_table(pdf, report, rows_for(report, VOLATILITY + OTHER), (90, 45))
+    _correlations(pdf, report, ctx)
     notes = data_notes(report, ctx.names)
-    if not notes:
+    if notes:
+        _heading(pdf, "Data notes", 11)
+        for n in notes:
+            _para(pdf, "- " + n, 8)
+    _glossary(pdf, report, ctx)
+    _heading(pdf, "About this report", 11)
+    for line in about(report, ctx):
+        _para(pdf, line, 8.5)
+
+
+def _correlations(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
+    """The grids, side by side in a comparison, each with its key below."""
+    several = [a for a in report.portfolios if len(a.weights) > 1]
+    if not several:
         return
-    _heading(pdf, f"{number}. Data notes")
-    for n in notes:
-        _para(pdf, "- " + n, 8)
+    width = 86.0
+    shown = [a for a in several if a.correlation is not None]
+    grids = [(a, charts.correlation_png(a.correlation, ctx.names, "")) for a in shown]
+    if grids:
+        tallest = max(width * _shape(png) + 4.1 * len(a.correlation) for a, png in grids)
+        if pdf.get_y() + 18 + tallest > pdf.h - 20:  # keep the title with its grids
+            pdf.add_page()
+    _heading(pdf, "How the holdings move together", 11)
+    top = bottom = pdf.get_y()
+    for n, (a, png) in enumerate(grids):
+        x = pdf.l_margin + n * (width + 8)
+        pdf.set_xy(x, top)
+        if report.is_comparison:
+            pdf.set_font(theme.FONT, "B", 9)
+            pdf.cell(width, 5, _fit(pdf, a.label, width))
+            pdf.set_xy(x, top + 6)
+        _image(pdf, png, width, x)
+        for line in charts.correlation_key(a.correlation, ctx.names):
+            pdf.set_x(x)
+            pdf.set_font(theme.FONT, "", 8)
+            pdf.cell(width, 4.1, _fit(pdf, line, width, middle=True))
+            pdf.ln(4.1)
+        bottom = max(bottom, pdf.get_y())
+    pdf.set_xy(pdf.l_margin, bottom + (1 if grids else 0))
+    for line in no_grid(report):
+        _para(pdf, line, 8)
 
 
-def _glossary(pdf: FPDF, report: Report, ctx: ReportContext, number: int) -> None:
-    _heading(pdf, f"{number}. What these measures mean")
+def no_grid(report: Report) -> list[str]:
+    """Why a portfolio with several holdings has no correlation grid."""
+    text = f"not shown for portfolios with more than {MAX_CORRELATION_ASSETS} analysed holdings."
+    return [
+        f"{a.label}: {text}" if report.is_comparison else text.capitalize()
+        for a in report.portfolios
+        if a.correlation is None and len(a.weights) > 1
+    ]
+
+
+def about(report: Report, ctx: ReportContext) -> list[str]:
+    return [
+        f"Prepared by {ctx.prepared_by}.",
+        f"Prices as of {report.prices_as_of}. History used: {report.history_start} to {report.history_end}.",
+        f"Calculated with Conifer engine {report.engine_version}.",
+    ]
+
+
+def _glossary(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
+    _heading(pdf, "What these measures mean", 11)
     for term, text in glossary(report, ctx.risk_free_text):
         if pdf.get_y() > pdf.h - 32:  # keep a term with its explanation
             pdf.add_page()
@@ -384,62 +674,24 @@ def _glossary(pdf: FPDF, report: Report, ctx: ReportContext, number: int) -> Non
         pdf.ln(0.8)
 
 
-def _masthead(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
-    """The title and who the report is for, on an evergreen band across the top of page 1."""
-    who = [f"Client: {ctx.client}"]
-    for a, title in zip(report.portfolios, ctx.titles, strict=True):
-        who.append(f"{a.label}: {title}" if report.is_comparison else f"Portfolio: {title}")
-    generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
-    made = [
-        f"Prepared by {ctx.prepared_by}    Generated {generated}",
-        f"Prices as of {report.prices_as_of}    History used {report.history_start} to "
-        f"{report.history_end}    Engine {report.engine_version}",
-    ]
-    height = 34 + 5.5 * len(who) + 4.5 * len(made)
-    pdf.set_fill_color(*FIELD)
-    pdf.rect(0, 0, pdf.w, height, style="F")
-    pdf.set_y(11)
-    pdf.set_text_color(*ON_FIELD)
-    pdf.set_font(theme.FONT, "B", 21)
-    pdf.set_char_spacing(-0.6)
-    pdf.cell(0, 11, latin1(TITLE), new_x="LMARGIN", new_y="NEXT")
-    pdf.set_char_spacing(0)
-    pdf.ln(2)
-    pdf.set_font(theme.FONT, "", 10.5)
-    for line in who:
-        pdf.cell(0, 5.5, _fit(pdf, line, pdf.epw), new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(2)
-    pdf.set_font(theme.FONT, "", 8.5)
-    pdf.set_text_color(*ON_FIELD_SOFT)
-    for line in made:
-        pdf.cell(0, 4.5, _fit(pdf, line, pdf.epw), new_x="LMARGIN", new_y="NEXT")
-    pdf.set_text_color(*TEXT)
-    pdf.set_y(height + 2)
-
-
 def build_pdf(report: Report, ctx: ReportContext, compress: bool = True) -> bytes:
     pdf = _Pdf(format="A4")
     pdf.set_compression(compress)
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(True, margin=20)
     pdf.set_title(latin1(TITLE))
+    pdf.set_creation_date(datetime.now(UTC))
     for style, file in theme.FONT_FILES.items():
         pdf.add_font(theme.FONT, style, file)
     pdf.set_text_color(*TEXT)
     pdf.add_page()
 
-    _masthead(pdf, report, ctx)
-
     # Metric names in the tables link to their entry in "What these measures mean".
     pdf.glossary_links = {term: pdf.add_link() for term, _ in glossary(report, ctx.risk_free_text)}
-    _components(pdf, report, ctx)
-    _volatility(pdf, report)
-    _other(pdf, report, ctx)
+    _masthead(pdf, report, ctx)
+    _summary(pdf, report, ctx)
+    _risk(pdf, report, ctx)
     _future(pdf, report)
-    n = 5
-    if report.is_comparison:
-        _comparison(pdf, report)
-        n = 6
-    _notes(pdf, report, ctx, n)
-    _glossary(pdf, report, ctx, n + 1 if any(a.excluded or a.warnings for a in report.portfolios) else n)
+    _holdings(pdf, report, ctx)
+    _appendix(pdf, report, ctx)
     return bytes(pdf.output())

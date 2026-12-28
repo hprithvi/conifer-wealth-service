@@ -1,4 +1,4 @@
-"""Broad asset type of a holding, for the 'Components' split: from the AMFI sub-category when the
+"""Broad asset type of a holding, for the report's split by type: from the AMFI sub-category when the
 price database has one, otherwise from the name."""
 
 from __future__ import annotations
@@ -58,9 +58,11 @@ def asset_type(listing: Listing | None, name: str = "") -> str:
     return OTHER
 
 
-def split_by_type(weights: dict[str, float], listings: dict[str, Listing]) -> dict[str, float]:
+def split_by_type(
+    weights: dict[str, float], listings: dict[str, Listing], names: dict[str, str] | None = None
+) -> dict[str, float]:
     out: dict[str, float] = {}
     for isin, w in weights.items():
-        kind = asset_type(listings.get(isin))
+        kind = asset_type(listings.get(isin), (names or {}).get(isin, ""))
         out[kind] = out.get(kind, 0.0) + w
     return {k: out[k] for k in ORDER if k in out}

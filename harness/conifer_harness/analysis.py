@@ -48,6 +48,15 @@ class Excluded:
 
 
 @dataclass
+class Pair:
+    """Two holdings, by price column, and how closely they move together."""
+
+    a: str
+    b: str
+    correlation: float
+
+
+@dataclass
 class Fan:
     """Simulated paths at the main horizon, for the fan chart and the histogram."""
 
@@ -76,6 +85,10 @@ class PortfolioAnalysis:
     fan: Fan
     correlation: pd.DataFrame | None  # None when there are more than MAX_CORRELATION_ASSETS holdings
     warnings: list[str] = field(default_factory=list)
+    # By ISIN, for the holdings analysed: weight after scaling up to 100%, and share of the volatility.
+    analysed: dict[str, float] = field(default_factory=dict)
+    risk_share: dict[str, float] = field(default_factory=dict)
+    most_alike: Pair | None = None  # None with a single holding
 
     @property
     def diversification_overall(self) -> float:
@@ -187,11 +200,23 @@ def _horizon_row(finals: np.ndarray) -> dict[str, float]:
     }
 
 
+def _most_alike(returns: pd.DataFrame) -> Pair | None:
+    """The two holdings with the highest correlation, however many there are."""
+    if returns.shape[1] < 2:
+        return None
+    corr = returns.corr().to_numpy()
+    rows, cols = np.triu_indices(len(corr), k=1)
+    top = int(np.argmax(np.nan_to_num(corr[rows, cols], nan=-1.0)))
+    i, j = rows[top], cols[top]
+    return Pair(returns.columns[i], returns.columns[j], float(corr[i, j]))
+
+
 def _analyse(
     label: str,
     returns: pd.DataFrame,
     weights: dict[str, float],
     saved: dict[str, float],
+    mapping: dict[str, str],
     excluded: list[Excluded],
     warnings: list[str],
     horizon_months: int,
@@ -225,6 +250,9 @@ def _analyse(
     if len(w) == 1:  # correlation scores need two holdings; the engine scores one holding as 0
         warnings.append("Only one holding: independence and offset are 0 by definition.")
     cols = list(w)
+    left_out = {e.isin for e in excluded}
+    kept = {isin: x for isin, x in saved.items() if isin not in left_out}
+    shares = metrics.risk_shares(returns, w)
     correlation = returns[cols].corr() if 2 <= len(cols) <= MAX_CORRELATION_ASSETS else None
     return PortfolioAnalysis(
         label=label,
@@ -244,6 +272,10 @@ def _analyse(
         fan=fan,
         correlation=correlation,
         warnings=warnings,
+        analysed={isin: x / total for isin, x in kept.items()},
+        # two ISINs can share a price column (an old and a new one): split its share by their weights
+        risk_share={isin: shares[mapping[isin]] * x / weights[mapping[isin]] for isin, x in kept.items()},
+        most_alike=_most_alike(returns[cols]),
     )
 
 
@@ -295,7 +327,7 @@ def analyse(
 
     seed = new_seed() if seed is None else seed
     analysed = [
-        _analyse(label, returns, w, saved, ex, warn, horizon_months, simulations, seed, risk_free)
+        _analyse(label, returns, w, saved, mapping, ex, warn, horizon_months, simulations, seed, risk_free)
         for label, saved, w, ex, warn in usable
     ]
     return Report(

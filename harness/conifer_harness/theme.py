@@ -250,6 +250,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .cw-table th, .cw-table td {{
   padding: 7px 12px; border-bottom: 1px solid {RULE}; text-align: left; white-space: nowrap;
 }}
+.cw-table .cw-num {{ text-align: right; font-variant-numeric: tabular-nums; }}
 .cw-table th {{ color: {MUTED}; font-weight: 600; }}
 .cw-table td {{ color: {TEXT}; }}
 .cw-col-a {{ background: rgba(15,123,87,0.07); }}
@@ -266,7 +267,24 @@ a.cw-metric {{
 a.cw-metric:hover {{ text-decoration-color: {TEXT} !important; }}
 .cw-gloss li {{ scroll-margin-top: 80px; margin-bottom: 4px; }}
 .cw-gloss li:target {{ background: rgba(59,99,209,0.14); border-radius: 6px; }}
-.cw-glance-row {{ line-height: 1.9; }}
+.cw-glance-row {{ line-height: 1.9; padding-bottom: 0.9rem; }}
+
+/* report summary: the verdict, then a card for each finding with its figures lined up on the right */
+.cw-verdict {{ background: {PANEL}; border-radius: 12px; padding: 1.2rem 1.4rem; margin-bottom: 1rem; }}
+.cw-verdict-head {{ display: block; font-size: 1.45rem; line-height: 1.2; letter-spacing: -0.025em; }}
+.cw-findings {{
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1rem;
+  margin-bottom: 1rem;
+}}
+.cw-finding {{ border: 1px solid {RULE}; border-radius: 12px; padding: 1rem 1.2rem; }}
+.cw-finding-head {{ display: block; font-size: 1.08rem; letter-spacing: -0.015em; }}
+:is(.cw-verdict, .cw-finding) ul {{ list-style: none; margin: 0.6rem 0; padding: 0; }}
+:is(.cw-verdict, .cw-finding) li {{ display: flex; align-items: baseline; margin: 0.35rem 0; padding: 0; }}
+:is(.cw-verdict, .cw-finding) li .cw-mark {{ flex: none; }}
+:is(.cw-verdict, .cw-finding) small {{ color: {MUTED}; font-size: 0.85rem; }}
+.cw-finding li b {{
+  margin-left: auto; padding-left: 1.2rem; white-space: nowrap; font-variant-numeric: tabular-nums;
+}}
 </style>
 """
 

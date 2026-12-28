@@ -40,3 +40,21 @@ def projected_sharpe(median_total_return: float, horizon_months: int, annual_vol
     """
     annualised = (1.0 + median_total_return) ** (12.0 / horizon_months) - 1.0
     return sharpe_ratio(annualised, annual_vol, risk_free_annual)
+
+
+def risk_shares(asset_returns: pd.DataFrame, weights: dict[str, float]) -> dict[str, float]:
+    """Each holding's share of the portfolio's volatility, adding up to 1.
+
+    weight x covariance with the portfolio / portfolio variance. A holding that tends to rise when
+    the rest falls has a negative share: it takes risk away.
+    """
+    cols = list(weights)
+    w = np.array([weights[c] for c in cols], dtype=float)
+    returns = asset_returns[cols].dropna().to_numpy()
+    centred = returns - returns.mean(axis=0)
+    portfolio = centred @ w
+    variance = float(portfolio @ portfolio)
+    if variance <= 0:
+        raise ValueError("portfolio volatility is zero")
+    shares = w * (centred.T @ portfolio) / variance
+    return {c: float(s) for c, s in zip(cols, shares, strict=True)}

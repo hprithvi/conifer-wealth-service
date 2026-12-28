@@ -80,7 +80,8 @@ def compare(model: RiskProfile, current: RiskProfile, worst_case_only: bool = Fa
     else:
         verdict = Verdict.SIMILAR
 
-    sentence = f"Based on past data, the model portfolio is {verdict.value} than the current one."
+    level = "about as risky as" if verdict is Verdict.SIMILAR else f"{verdict.value} than"
+    sentence = f"Based on past data, the model portfolio is {level} the current one."
     if verdict is Verdict.MORE:
         sentence += f" It scores worse on {_join(worse)}."
     elif verdict is Verdict.LESS:

@@ -107,7 +107,7 @@ def test_only_the_landing_page_without_a_session(env):
         landing.REQUEST_HEADING,
     ]
     assert landing.TEAM_NAMES in page and landing.PRIVACY_LEADS["adviser"] in page
-    assert "1. Components" not in page  # the full sample opens on request
+    assert "1. Summary" not in page  # the full sample opens on request
     assert "never stores a client's name, PAN" in page and landing.REQUEST_STORED in page
     assert landing.FOOTER_SOURCES in page
     assert f"This is analysis, not investment advice. {landing.FOOTER_RISK}" in page
@@ -145,7 +145,7 @@ def test_the_full_sample_report_opens_on_request(env, button):
     assert not at.exception
     page = texts(at)
     assert "randomly generated for illustration" in page and "not recommendations" in page
-    assert "1. Components" in page and "5. Comparison" in page  # a full comparison
+    assert "1. Summary" in page and "The model portfolio is" in page  # a full comparison
     assert len(at.get("download_button")) == 2  # PDF, top and bottom
     assert [e[0] for e in services.interest().events] == ["page_view", "sample_report_viewed"]
 
@@ -483,7 +483,7 @@ def test_new_client_and_portfolio_saved_together(env):
     assert p.label == f"Client A \u2013 {TODAY} \u2013 CAS"
     assert s.holdings(p.id).keys() == {"INF879O01027", "INF200K01T51"}
     assert at.title[0].value == "Client A" and "Saved 2 holdings" in texts(at)
-    assert "1. Components" in [h.value for h in at.subheader]  # the report opens by itself
+    assert "1. Summary" in [h.value for h in at.subheader]  # the report opens by itself
     assert "intake" not in at.session_state
 
 
@@ -501,7 +501,7 @@ def test_a_new_statement_keeps_the_old_portfolio(env):
     pick = at.selectbox(key=f"keep_pick_{c.id}")
     assert len(pick.options) == 2 and pick.options[0].endswith("(latest)") and pick.value != old
     pick.set_value(old).run()
-    assert not at.exception and "1. Components" in [h.value for h in at.subheader]
+    assert not at.exception and "1. Summary" in [h.value for h in at.subheader]
 
 
 def test_report_before_saving_saves_nothing_and_keeps_the_choices(env):
@@ -512,10 +512,10 @@ def test_report_before_saving_saves_nothing_and_keeps_the_choices(env):
     click(at, "cas_analyse")
     heads = [s.value for s in at.subheader if s.value[:1].isdigit()]
     assert heads[:4] == [
-        "1. Components",
-        "2. Volatility",
-        "3. Other risk and return measures",
-        "4. Possible future returns",
+        "1. Summary",
+        "2. What drives the risk",
+        "3. Possible outcomes",
+        "4. Holdings",
     ]
     assert len(at.get("download_button")) == 2  # top and bottom
     assert not any(db.rows.values())
@@ -558,11 +558,11 @@ def test_the_sample_walkthrough_saves_nothing(env, monkeypatch):
     assert "Sample statement: made-up holdings" in texts(at)
     assert not has(at, "cas_save")
     click(at, "cas_analyse")
-    assert "1. Components" in [h.value for h in at.subheader]
+    assert "1. Summary" in [h.value for h in at.subheader]
     at.session_state["keep_tab_unsaved"] = "Compare with a model"
     at.run()
     click(at, "unsaved_compare")
-    assert "5. Comparison" in [h.value for h in at.subheader]
+    assert "The model portfolio is" in texts(at)
     assert not any(env[0].rows.values())
     click(at, "sample_done")
     assert at.title[0].value == "New client"
@@ -573,7 +573,7 @@ def test_opening_a_client_runs_the_report_once(env):
     _, c, pid, _ = saved_pair(env)
     at = open_client(c)
     heads = [s.value for s in at.subheader]
-    assert "5. Comparison" not in heads and heads[3] == "4. Possible future returns"
+    assert heads[3] == "4. Holdings" and "The model portfolio is" not in texts(at)
     assert len(at.get("download_button")) == 2
     click(click(at, "nav_clients"), f"open_{c.id}")
     [run] = env[0].rows["runs"]  # back again: the same report, not another run
@@ -587,13 +587,15 @@ def test_compare_shows_the_report_and_downloads_pdf(env):
     click(at, f"{c.id}_compare")
     heads = [s.value for s in at.subheader]
     assert heads[:5] == [
-        "1. Components",
-        "2. Volatility",
-        "3. Other risk and return measures",
-        "4. Possible future returns",
-        "5. Comparison",
+        "1. Summary",
+        "2. What drives the risk",
+        "3. Possible outcomes",
+        "4. Holdings",
+        "5. Appendix",
     ]
-    assert heads[-1].endswith("What these measures mean")
+    assert "The model portfolio is" in texts(at)  # the verdict, in the summary
+    folded = [e.label for e in at.expander]
+    assert "What these measures mean" in folded and "All 4 holdings" in folded
     page, key = texts(at), f"{c.id}_cmp"
     assert "mark the figures where the model portfolio does better." in page
     assert f'href="#{key}-g-sharpe-ratio-past"' in page and f'id="{key}-g-sharpe-ratio-past"' in page
@@ -630,7 +632,7 @@ def test_a_price_outage_leaves_the_client_usable(env, monkeypatch):
     assert "secret-host" not in texts(at) and has(at, "add_statement")
     monkeypatch.setattr(services, "prices", lambda: good)
     click(at, f"{c.id}_report_retry")
-    assert "1. Components" in [h.value for h in at.subheader]
+    assert "1. Summary" in [h.value for h in at.subheader]
 
 
 def test_present_view_shows_no_nickname_and_nothing_to_edit(env):
@@ -647,7 +649,7 @@ def test_present_view_shows_no_nickname_and_nothing_to_edit(env):
     assert not at.sidebar.button and not at.text_input and not at.get("download_button")
     click(at, "present_exit")
     assert at.session_state[f"keep_tab_{c.id}"] == "Compare with a model"
-    assert "5. Comparison" in [h.value for h in at.subheader]  # back where they were
+    assert "The model portfolio is" in texts(at)  # back where they were
 
 
 # -- models ---------------------------------------------------------------------------------------
@@ -713,7 +715,7 @@ def test_copy_open_rename_and_delete_a_model(env):
     copy = s.portfolios(kind="model")[0]
     assert s.holdings(copy.id) == pytest.approx(MOD)
     click(at, f"open_{copy.id}")
-    assert "1. Components" in [h.value for h in at.subheader]
+    assert "1. Summary" in [h.value for h in at.subheader]
     at.text_input(key=f"name_{copy.id}").set_value("Calmer")
     click(at, f"rename_{copy.id}")
     assert at.title[0].value == "Calmer"
