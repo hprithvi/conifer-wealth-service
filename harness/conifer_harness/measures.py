@@ -58,6 +58,19 @@ VOLATILITY = [
     ),
 ]
 
+# (from, to, name) in percent a year. The top of the last band is where the gauge ends.
+VOL_BANDS = [(0, 15, "Low"), (15, 25, "Moderate"), (25, 50, "High")]
+
+
+def vol_band(annual_volatility: float) -> tuple[str, str]:
+    """The band's name and what it covers. Judged on the figure as shown, so they always agree."""
+    shown = round(annual_volatility * 100, 1)
+    (_, low, first), (_, high, middle), (_, _, last) = VOL_BANDS
+    if shown < low:
+        return first, f"under {low}%"
+    return (middle, f"{low}% to {high}%") if shown <= high else (last, f"above {high}%")
+
+
 OTHER = [
     Measure(
         "annual_return",

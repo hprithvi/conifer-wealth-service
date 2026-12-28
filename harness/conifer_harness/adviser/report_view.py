@@ -20,7 +20,7 @@ from conifer_harness.analysis import (
     analyse_portfolio,
     compare_portfolios,
 )
-from conifer_harness.findings import findings
+from conifer_harness.findings import findings, short_names
 from conifer_harness.measures import (
     OTHER,
     VOLATILITY,
@@ -44,6 +44,7 @@ from conifer_harness.report import (
     holdings_table,
     how_to_read_risk,
     no_grid,
+    single_headline,
     type_splits,
     verdict,
 )
@@ -193,45 +194,80 @@ def compare_panel(source: Source, models: dict[str, str], load: Callable, client
 
 
 # -- the clean view for showing a client -----------------------------------------------------------
+PLAIN = {"displayModeBar": False}
+TOP_HOLDINGS = 6  # named in the clean view; the rest are summed
+
+
 def present_view(data: dict) -> None:
-    """Large figures and charts only. Saved names can hold a nickname, so none is shown here."""
+    """For a client to look at: the range of outcomes, then what the portfolio holds and how it is
+    diversified. Saved names can hold a nickname, so none is shown here."""
     r: Report = data["report"]
     ctx: ReportContext = data["ctx"]
+    many = r.is_comparison
     with st.container(key="present"):
-        st.button("Exit", key="present_exit", icon=":material/close:", on_click=state.stop_presenting)
-        st.title("The portfolio beside a model" if r.is_comparison else "The portfolio at a glance")
-        st.caption(f"Possible outcomes over {r.horizon_months} months. Prices as of {r.prices_as_of}.")
+        top = st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute")
+        top.title(verdict(r)[0] if many else "The portfolio at a glance", anchor=False, width="content")
+        top.button("Exit", key="present_exit", icon=":material/close:", on_click=state.stop_presenting)
+        if many:
+            better = [f"{r.portfolios[i].label} does better on {text}." for i, text in verdict(r)[1]]
+            st.markdown(" ".join(better) or "No measure differs by much.")
+        months = "1 month" if r.horizon_months == 1 else f"{r.horizon_months} months"
         glance = at_a_glance(r)
-        for i, a in enumerate(r.portfolios):
-            if r.is_comparison:
-                st.markdown(f"{tables.mark(i)}**{a.label}**", unsafe_allow_html=True)
-            figures = [(label, shown[i]) for label, shown, _ in glance]
-            figures += [(k.capitalize(), f"{a.diversification[k]:.0f}") for k in SCORES]
-            st.markdown(theme.figures(figures), unsafe_allow_html=True)
-        st.caption("Spread, independence and offset run from 0 to 100. Higher means better diversified.")
-        if r.is_comparison:
-            st.info(r.sentence)
-        for col, i in zip(st.columns(len(r.portfolios)), range(len(r.portfolios)), strict=True):
-            col.plotly_chart(_large(charts.fan_ui(r, i)), key=f"present_fan_{i}", config=PLAIN)
-        for col, a in zip(st.columns(len(r.portfolios)), r.portfolios, strict=True):
-            alloc = {ctx.names.get(i, i): w for i, w in sorted(a.saved.items(), key=lambda t: -t[1])}
-            title = f"{a.label}: what it holds" if r.is_comparison else "What it holds"
-            col.plotly_chart(
-                _large(charts.donut_ui(alloc, title)), key=f"present_donut_{a.label}", config=PLAIN
-            )
-        for x in data_notes(r, ctx.names):
-            st.caption(x)
-        st.caption(DISCLAIMER)
+        rows = [
+            (f"{tables.mark(i)}{html.escape(a.label)}" if many else "", [(k, v[i]) for k, v, _ in glance])
+            for i, a in enumerate(r.portfolios)
+        ]
+        st.markdown(tables.outcomes_html(f"Possible outcomes over {months}", rows), unsafe_allow_html=True)
+        # a comparison has a row of fans above a row of holdings; one portfolio has them side by side
+        cols = (
+            [*st.columns(2, gap="large"), *st.columns(2, gap="large")]
+            if many
+            else [*st.columns(2, gap="large")]
+        )
+        n = len(r.portfolios)
+        for i, col in enumerate(cols[:n]):
+            col.plotly_chart(charts.fan_simple_ui(r, i), key=f"present_fan_{i}", config=PLAIN)
+        splits = type_splits(r, ctx)
+        for i, (col, a) in enumerate(zip(cols[n:], r.portfolios, strict=True)):
+            with col.container(key=f"present_holds_{i}"):
+                st.subheader(f"{a.label}: what it holds" if many else "What it holds", anchor=False)
+                kinds = sorted(splits[i][1].items(), key=lambda t: -t[1])
+                st.html(theme.bars([(k, w, pct(w, places=0)) for k, w in kinds], full=1.0))
+                if len(a.saved) > 1:
+                    st.subheader("Largest holdings", anchor=False)
+                    _present_holdings(a.saved, ctx.names)
+        st.subheader("How well it is diversified", anchor=False)
+        scores = [
+            (m.label.split(" (")[0], m.meaning, [m.get(a) for a in r.portfolios])
+            for m in OTHER
+            if m.key in SCORES
+        ]
+        st.markdown(tables.scores_html(scores, [a.label for a in r.portfolios]), unsafe_allow_html=True)
+        st.caption("Scores run from 0 to 100. Higher means better diversified.")
+        for a in r.portfolios:
+            if a.excluded:
+                share = sum(e.weight for e in a.excluded) / sum(a.saved.values())
+                whose = f"{a.label}: " if many else ""
+                st.caption(f"{whose}{pct(share)} has no usable prices, so the figures cover the rest.")
+        notes = data_notes(r, ctx.names)
+        if notes:
+            with st.expander("Notes on the data"):
+                st.markdown("\n".join(f"- {x}" for x in notes))
+        st.caption(f"Simulated from past prices, up to {r.prices_as_of}. {DISCLAIMER}")
 
 
 SCORES = ("spread", "independence", "offset")
-PLAIN = {"displayModeBar": False}
 
 
-def _large(fig):
-    band = "Middle 80% of outcomes"  # the full wording doesn't fit a phone at this size
-    fig.for_each_trace(lambda t: t.update(name=band) if (t.name or "").startswith(band) else None)
-    return fig.update_layout(height=560, font={"size": 16}, legend={"font": {"size": 15}})
+def _present_holdings(weights: dict[str, float], names: dict[str, str]) -> None:
+    ranked = sorted(weights.items(), key=lambda t: -t[1])
+    top = ranked[:TOP_HOLDINGS]
+    brief = short_names(weights, names, 40)
+    st.html(theme.bars([(brief[i], w, pct(w)) for i, w in top]))
+    others = ranked[TOP_HOLDINGS:]
+    if others:
+        word = "holding makes" if len(others) == 1 else f"{len(others)} holdings make"
+        st.caption(f"The other {word} up {pct(sum(w for _, w in others))}.")
 
 
 # -- the full report --------------------------------------------------------------------------------
@@ -255,9 +291,12 @@ def _measure_table(report: Report, measures, key: str, meanings: dict[str, str])
         portfolio = [None, 0, 1]
         better = [[False, False, r.winner == 1] for r in rows]
     else:
-        header, portfolio, better = ["Measure", "Value"], [None, None], None
+        header, portfolio, better = ["Measure", "Value"], [None, 0], None
     body = [[r.label, *r.values] for r in rows]
-    st.markdown(tables.table(header, body, portfolio, better, key, meanings), unsafe_allow_html=True)
+    st.markdown(
+        tables.table(header, body, portfolio, better, key, meanings, marks=report.is_comparison),
+        unsafe_allow_html=True,
+    )
 
 
 def show_report(data: dict, key: str = "report", present: bool = False) -> None:
@@ -291,16 +330,25 @@ def show_report(data: dict, key: str = "report", present: bool = False) -> None:
     st.subheader("1. Summary")
     if r.is_comparison:
         st.markdown(tables.verdict_html(*verdict(r), [a.label for a in r.portfolios]), unsafe_allow_html=True)
+    else:
+        st.markdown(tables.headline_html(*single_headline(r)), unsafe_allow_html=True)
     st.markdown(
         tables.findings_html(findings(r, ctx.names), [a.label for a in r.portfolios]),
         unsafe_allow_html=True,
     )
-    _figures(r, key, meanings)
+    if r.is_comparison:
+        _figures(r, key, meanings)
+    else:
+        left, right = st.columns(2)
+        shown = [(label, values[0]) for label, values, _ in key_figures(r)]
+        left.markdown(tables.key_figures_html(shown, key, meanings), unsafe_allow_html=True)
+        right.plotly_chart(charts.fan_ui(r), use_container_width=True, key=f"{key}_fan_0")
     st.caption(
         f"Returns and the chance of a loss are simulated over {r.horizon_months} months. Volatility and "
         f"the largest past fall are from {r.history_start} to {r.history_end}."
     )
-    _side_by_side(r, charts.fan_ui, f"{key}_fan")
+    if r.is_comparison:
+        _side_by_side(r, charts.fan_ui, f"{key}_fan")
 
     st.subheader("2. What drives the risk")
     _side_by_side(r, lambda rep, i: charts.risk_ui(rep, ctx.names, i), f"{key}_risk")
@@ -319,15 +367,23 @@ def show_report(data: dict, key: str = "report", present: bool = False) -> None:
         f"From {r.portfolios[0].simulation['simulations']:,} simulations built from real price history. "
         "Total returns over each period, not yearly rates."
     )
-    _outcomes_table(r, key, meanings)
-    _side_by_side(r, charts.histogram_ui, f"{key}_hist")
+    if r.is_comparison:
+        _outcomes_table(r, key, meanings)
+        _side_by_side(r, charts.histogram_ui, f"{key}_hist")
+    else:
+        left, right = st.columns(2)
+        with left:
+            _outcomes_table(r, key, meanings)
+        right.plotly_chart(charts.histogram_ui(r), use_container_width=True, key=f"{key}_hist_0")
 
     st.subheader("4. Holdings")
     st.plotly_chart(charts.types_ui(type_splits(r, ctx)), use_container_width=True, key=f"{key}_types")
     head, rows, portfolio = holdings_table(r, ctx)
     with st.expander(f"All {len(rows)} holdings" if len(rows) > 1 else "The holding"):
         st.markdown(
-            tables.table(head, rows, portfolio, None, key, meanings, text_columns=(0, 1)),
+            tables.table(
+                head, rows, portfolio, None, key, meanings, text_columns=(0, 1), marks=r.is_comparison
+            ),
             unsafe_allow_html=True,
         )
         if any(a.excluded for a in r.portfolios):
@@ -370,12 +426,13 @@ def _side_by_side(report: Report, chart: Callable, key: str) -> None:
 
 
 def _figures(r: Report, key: str, meanings: dict[str, str]) -> None:
+    """A comparison's key figures, with a line for each portfolio."""
     items = list(enumerate(key_figures(r)))
     for start in (0, 3):  # two rows of three
         for col, (n, (label, shown, best)) in zip(st.columns(3), items[start : start + 3], strict=True):
             lines = "<br>".join(
                 "<span style='white-space:nowrap'>"
-                + (f"{tables.mark(i)}{html.escape(a.label)}: " if r.is_comparison else "")
+                + f"{tables.mark(i)}{html.escape(a.label)}: "
                 + f"<strong>{v}</strong>"
                 + ("&nbsp;\u2713" if best == i else "")
                 + "</span>"
@@ -405,9 +462,12 @@ def _outcomes_table(r: Report, key: str, meanings: dict[str, str]) -> None:
             better.append(hits)
     else:
         header = ["Outcome"] + [f"{m} months" for m in months]
-        portfolio, better = [None] * len(header), None
+        portfolio, better = [None] + [0] * len(months), None
         body = [
             [label] + [pct(r.current.horizons[m][label], True) for m in months]
             for label, _ in PERCENTILE_ROWS
         ]
-    st.markdown(tables.table(header, body, portfolio, better, key, meanings), unsafe_allow_html=True)
+    st.markdown(
+        tables.table(header, body, portfolio, better, key, meanings, marks=r.is_comparison),
+        unsafe_allow_html=True,
+    )

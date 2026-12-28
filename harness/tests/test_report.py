@@ -15,6 +15,7 @@ from conifer_harness.report import (
     build_pdf,
     holdings_table,
     latin1,
+    single_headline,
     verdict,
 )
 from tests.conftest import AS_OF, ISINS, synthetic_closes
@@ -196,6 +197,44 @@ def test_page_one_still_fits_with_many_holdings_and_long_names():
     pages = pages_of(build_pdf(r, c, compress=False))
     assert "Largest past fall" in pages[0] and pages[1].startswith("2. What drives the risk")
     assert "The 10 largest shares of risk, out of 25 holdings." in pages[1]
+
+
+@pytest.mark.parametrize(
+    ("volatility", "headline", "covers"),
+    [
+        (0.1494, "Volatility is low: 14.9% a year", "Low means under 15% a year."),
+        (0.1496, "Volatility is moderate: 15.0% a year", "Moderate means 15% to 25% a year."),
+        (0.2504, "Volatility is moderate: 25.0% a year", "Moderate means 15% to 25% a year."),
+        (0.2506, "Volatility is high: 25.1% a year", "High means above 25% a year."),
+    ],
+)
+def test_single_headline_agrees_with_the_figure_shown(single, volatility, headline, covers):
+    r = single[0]
+    r = replace(r, portfolios=[replace(r.current, annual_volatility=volatility)])
+    head, text, note = single_headline(r)
+    assert head == headline and note.startswith(covers) and note.endswith(DISCLAIMER)
+    assert f"{r.current.horizons[r.horizon_months]['Median']:+.1%}" in text
+
+
+def test_single_headline_opens_page_one(single):
+    r, pdf = single
+    first = pages_of(pdf)[0]
+    assert in_order(first, ["1. Summary", *single_headline(r), "Median return"])
+
+
+def test_page_one_of_a_single_report_fits_with_long_names():
+    isins = [f"INF{n:03d}K01ZZ{n % 10}" for n in range(25)]
+    long = "An Extraordinarily Long Named Banking and Financial Services Opportunities Fund Series"
+    listings = [Listing(i, "mutual_fund", None, f"{long} {n}") for n, i in enumerate(isins)]
+    prices = FramePrices(synthetic_closes(isins), listings)
+    tilted = {**{i: 0.4 / 24 for i in isins[1:]}, isins[0]: 0.5, "INE999X99999": 0.1}
+    r = analyse_portfolio(tilted, prices, simulations=500, seed=1, as_of=AS_OF)
+    names = {x.isin: x for x in listings}
+    c = ReportContext("Client A", ["x"], {i: x.name for i, x in names.items()}, names, "a@example.com", RF)
+    pages = pages_of(build_pdf(r, c, compress=False))
+    assert "Largest past fall" in pages[0] and pages[1].startswith("2. What drives the risk")
+    [outcomes] = [p for p in pages if "3. Possible outcomes" in p]
+    assert "Bottom 10%" in outcomes and "Top 10%" in outcomes  # the heading stays with its table
 
 
 def test_holdings_table_reads_across_a_comparison(comparison, prices):

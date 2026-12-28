@@ -30,6 +30,7 @@ from conifer_harness.classify import (  # noqa: E402
     STOCKS,
 )
 from conifer_harness.findings import short_names  # noqa: E402
+from conifer_harness.measures import VOL_BANDS  # noqa: E402
 from conifer_harness.theme import FONT, FONT_FILES, MUTED, RULE, TEXT  # noqa: E402
 
 for _file in FONT_FILES.values():
@@ -52,10 +53,6 @@ TRADING_DAYS_PER_MONTH = 21
 # Conifer brand: green for the current (or single) portfolio, blue for the model. Distinct in
 # lightness as well as hue, so they stay apart for colour-blind readers.
 COLORS = ["#0F7B57", "#3B63D1"]
-PIE = [  # brand greens and blues first, then supporting hues
-    "#10B981", "#2563EB", "#14B8A6", "#8B5CF6", "#F59E0B", "#06B6D4",
-    "#84CC16", "#6366F1", "#F472B6", "#A3A3A3", "#34D399", "#60A5FA",
-]  # fmt: skip
 TYPE_COLORS = {
     STOCKS: "#0C3B2C",
     EQUITY: "#0F9D6E",
@@ -66,7 +63,7 @@ TYPE_COLORS = {
     OTHER: "#D9E2DC",
 }
 WEIGHT_COLOR = "#B4C1BA"  # weights are grey, so the coloured bar is always the risk
-VOL_BANDS = [(0, 15, "#10B981", "Low"), (15, 25, "#F59E0B", "Moderate"), (25, 50, "#EF4444", "High")]
+VOL_COLORS = ("#10B981", "#F59E0B", "#EF4444")  # low, moderate, high
 
 
 def short(name: str, n: int = 38) -> str:
@@ -91,26 +88,6 @@ def _fan_x(fan) -> np.ndarray:
 
 
 # -- allocation -----------------------------------------------------------------------------------
-def donut_ui(weights: dict[str, float], title: str) -> go.Figure:
-    fig = go.Figure(
-        go.Pie(
-            labels=list(weights),
-            values=list(weights.values()),
-            hole=0.45,
-            marker={"colors": PIE},
-            textinfo="percent",
-            sort=False,
-        )
-    )
-    fig.update_layout(
-        title=title,
-        height=440,
-        margin={"t": 50, "b": 10, "l": 10, "r": 10},
-        legend={"orientation": "h", "y": -0.05, "x": 0, "font": {"size": 11}},
-    )
-    return fig
-
-
 def types_ui(splits: list[tuple[str, dict[str, float]]]) -> go.Figure:
     """One bar per portfolio, split by asset type. splits: (label, {type: share}). The legend carries
     every share, including those too thin to label."""
@@ -257,12 +234,15 @@ def vol_gauge_ui(report: Report) -> go.Figure:
                 mode="gauge+number",
                 value=a.annual_volatility * 100,
                 number={"suffix": "%", "valueformat": ".1f"},
-                title={"text": f"{a.label}: annual volatility"},
+                title={"text": _panel_title(report, i, "annual volatility")},
                 domain={"x": [i / n + 0.03, (i + 1) / n - 0.03], "y": [0, 1]},
                 gauge={
                     "axis": {"range": [0, 50]},
                     "bar": {"color": COLORS[i]},
-                    "steps": [{"range": [lo, hi], "color": _rgba(c, 0.35)} for lo, hi, c, _ in VOL_BANDS],
+                    "steps": [
+                        {"range": [lo, hi], "color": _rgba(c, 0.35)}
+                        for (lo, hi, _), c in zip(VOL_BANDS, VOL_COLORS, strict=True)
+                    ],
                 },
             )
         )
@@ -274,7 +254,7 @@ def vol_gauge_png(report: Report) -> bytes:
     """Small enough to sit beside the share-of-risk chart."""
     n = len(report.portfolios)
     fig, ax = plt.subplots(figsize=(2.6, 0.55 + 0.32 * n))
-    for lo, hi, c, name in VOL_BANDS:
+    for (lo, hi, name), c in zip(VOL_BANDS, VOL_COLORS, strict=True):
         ax.axvspan(lo, hi, color=c, alpha=0.35, lw=0)
         ax.text((lo + hi) / 2, -0.62, name, ha="center", va="bottom", fontsize=7, color=MUTED)
     for i, a in enumerate(report.portfolios):
@@ -411,6 +391,48 @@ def fan_ui(report: Report, i: int = 0) -> go.Figure:
     return fig
 
 
+def fan_simple_ui(report: Report, i: int = 0) -> go.Figure:
+    """The fan for showing a client: the band and its median, each labelled where it ends. Panels of a
+    comparison share a y-axis range."""
+    a, c = report.portfolios[i], COLORS[i]
+    bands, x = a.fan.bands, _fan_x(a.fan)
+    fig = go.Figure()
+    for q, style in ((90, {}), (10, {"fill": "tonexty", "fillcolor": _rgba(c, 0.22)})):
+        fig.add_trace(
+            go.Scatter(x=x, y=bands[q] * 100, mode="lines", line={"width": 0}, hoverinfo="skip", **style)
+        )
+    fig.add_trace(
+        go.Scatter(x=x, y=bands[50] * 100, mode="lines", line={"width": 4, "color": c}, hoverinfo="skip")
+    )
+    lo = min(float(p.fan.bands[10].min()) for p in report.portfolios) * 100
+    hi = max(float(p.fan.bands[90].max()) for p in report.portfolios) * 100
+    pad = max(hi - lo, 1.0) * 0.08
+    fig.add_hline(y=0, line_color=MUTED, line_width=1)
+    ends = a.horizons[report.horizon_months]
+    gap = (hi - lo + 2 * pad) * 0.13  # two lines of text
+    middle = ends["Median"] * 100
+    for label, at in (
+        ("Top 10%", max(ends["Top 10%"] * 100, middle + gap)),
+        ("Median", middle),
+        ("Bottom 10%", min(ends["Bottom 10%"] * 100, middle - gap)),
+    ):
+        fig.add_annotation(
+            x=1, xref="paper", y=at, text=f"{label}<br><b>{ends[label]:+.1%}</b>", showarrow=False,
+            xanchor="left", xshift=8, align="left", font={"size": 15, "color": TEXT},
+        )  # fmt: skip
+    fig.update_layout(
+        title=_panel_title(report, i, "range of outcomes"),
+        title_font_size=20,
+        showlegend=False,
+        height=460,
+        margin={"t": 56, "b": 50, "l": 10, "r": 100},
+        font={"size": 15},
+        xaxis={"title": "Months from today", "range": [0, float(x[-1])], "showgrid": False},
+        yaxis={"range": [lo - pad, hi + pad], "ticksuffix": "%", "nticks": 6, "automargin": True},
+    )
+    return fig
+
+
 def density(finals: np.ndarray, grid: np.ndarray) -> np.ndarray:
     """Gaussian kernel density of returns (both in percent) on a grid, Silverman's bandwidth. Used
     instead of a histogram so the spread reads as one smooth shape."""
@@ -488,8 +510,9 @@ def fan_png(report: Report) -> bytes:
 
 
 def histogram_png(report: Report) -> bytes:
+    """One panel for each portfolio. A single one is half a page wide, to sit beside its table."""
     n = len(report.portfolios)
-    fig, axes = plt.subplots(1, n, figsize=(7.0, 2.9), sharex=True, sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, n, figsize=(3.5 * n, 2.9), sharex=True, sharey=True, squeeze=False)
     grid, dens = _density_grid(report)
     for i, (a, ax) in enumerate(zip(report.portfolios, axes[0], strict=True)):
         c = COLORS[i]

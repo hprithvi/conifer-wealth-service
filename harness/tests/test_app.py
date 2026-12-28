@@ -10,10 +10,11 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from conifer_harness import cas_flow, landing, landing_sample, services, theme
+from conifer_harness.adviser.clients import saved_ago, saved_on
 from conifer_harness.logins import Login, Logins
 from conifer_harness.prices import FramePrices
 from conifer_harness.rates import RiskFreeRate
-from conifer_harness.store import PortfolioStore
+from conifer_harness.store import Portfolio, PortfolioStore
 from conifer_harness.supa import Session
 from tests.conftest import ISINS, synthetic_closes
 from tests.fakes import FakeAuth, FakeDb, FakeInterest, FakeRest
@@ -412,13 +413,79 @@ def test_client_list_shows_the_latest_portfolio_and_searches(env):
     s, a, _, _ = saved_pair(env)
     s.save("Client A \u2013 CAS Dec", "current", {"INF879O01027": 1.0}, a.id)
     b = s.add_client("Birch")
-    at = logged_in()
-    assert "\u00b7 1 holding" in texts(at) and "2 holdings" not in texts(at)
-    assert "No statement yet" in texts(at)
+    at = logged_in(chosen_client=a.id)
+    assert at.header[0].value == "Client A"
+    assert "\u00b7 1 holding" in " ".join(m.value for m in at.caption)
+    assert at.button(key=f"pick_{b.id}").label == "**Birch** No statement yet"
     at.text_input(key="keep_client_search").set_value("bir").run()
     assert has(at, f"open_{b.id}") and not has(at, f"open_{a.id}")
     click(at, f"open_{b.id}")
     assert at.title[0].value == "Birch" and "No portfolio yet" in texts(at)
+
+
+def test_choosing_a_client_previews_them_and_is_remembered(env):
+    s, a, _, _ = saved_pair(env)
+    s.add_client("Birch")
+    at = logged_in()
+    assert at.header[0].value == "Birch"  # A to Z
+    assert has(at, "preview_add") and not has(at, "preview_compare")
+    click(at, f"pick_{a.id}")
+    assert at.header[0].value == "Client A" and has(at, "preview_compare")
+    click(click(at, "nav_models"), "nav_clients")
+    assert at.header[0].value == "Client A"
+    at.text_input(key="keep_client_search").set_value("bir").run()
+    assert at.header[0].value == "Birch" and not has(at, f"pick_{a.id}")
+    at.text_input(key="keep_client_search").set_value("nobody").run()
+    assert "No client matches" in texts(at) and not at.header
+
+
+def test_preview_buttons_open_the_right_portfolio_and_tab(env):
+    s, a, old, _ = saved_pair(env)
+    new = s.save("Client A \u2013 CAS Dec", "current", {"INF879O01027": 1.0}, a.id)
+    at = click(logged_in(), f"earlier_{old}")
+    assert at.title[0].value == "Client A"
+    assert at.session_state[f"keep_pick_{a.id}"] == old
+    click(click(at, "back_to_clients"), "preview_compare")
+    assert at.session_state[f"keep_pick_{a.id}"] == new
+    assert at.session_state[f"keep_tab_{a.id}"] == "Compare with a model"
+    click(click(at, "back_to_clients"), f"open_{a.id}")
+    assert at.session_state[f"keep_tab_{a.id}"] == "Report"
+    click(click(at, "back_to_clients"), "preview_add")
+    assert at.title[0].value == "Add a statement for Client A"
+
+
+def test_preview_lists_at_most_three_earlier_statements(env):
+    s, a, oldest, _ = saved_pair(env)
+    for n in range(4):
+        s.save(f"Client A \u2013 {n}", "current", CUR, a.id)
+    at = logged_in()
+    earlier = [b.key for b in at.button if b.key.startswith("earlier_")]
+    assert len(earlier) == 3 and f"earlier_{oldest}" not in earlier
+
+
+def test_preview_shows_isins_when_names_cannot_be_read(env, monkeypatch):
+    saved_pair(env)
+
+    def down(isins):
+        raise RuntimeError("the prices database is down")
+
+    monkeypatch.setattr(services.prices(), "names", down)
+    at = logged_in()
+    assert not at.exception and "INF879O01027" in " ".join(h.proto.body for h in at.get("html"))
+
+
+def test_how_long_ago_a_statement_was_saved():
+    p = Portfolio("p", "CAS", "current", "c", "2026-12-26T20:00:00+00:00", 2)
+    assert saved_on(p) == "26 Dec 2026"
+    assert [saved_ago(p, date(2026, 12, d)) for d in (26, 27, 28)] == [
+        "Saved today",
+        "Saved yesterday",
+        "Saved 2 days ago",
+    ]
+
+
+def test_bars_escape_names():
+    assert "&lt;b&gt;" in theme.bars([("<b>", 0.5, "50%")])
 
 
 def test_new_client_without_a_statement_and_no_pan(env):
@@ -598,6 +665,9 @@ def test_opening_a_client_runs_the_report_once(env):
     at = open_client(c)
     heads = [s.value for s in at.subheader]
     assert heads[3] == "4. Holdings" and "The model portfolio is" not in texts(at)
+    page = texts(at)
+    assert "Volatility is " in page and "cw-keys" in page and "cw-col-a" in page
+    assert '<span class="cw-mark' not in page  # A and B markers are for comparisons
     assert len(at.get("download_button")) == 2
     click(click(at, "nav_clients"), f"open_{c.id}")
     [run] = env[0].rows["runs"]  # back again: the same report, not another run
@@ -674,6 +744,19 @@ def test_present_view_shows_no_nickname_and_nothing_to_edit(env):
     click(at, "present_exit")
     assert at.session_state[f"keep_tab_{c.id}"] == "Compare with a model"
     assert "The model portfolio is" in texts(at)  # back where they were
+
+
+def test_present_view_names_only_the_largest_of_many_holdings():
+    from conifer_harness.adviser import report_view
+
+    shown = []
+    names = {f"I{n}": f"Fund {n} - Direct Plan - Growth" for n in range(25)}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(report_view.st, "html", shown.append)
+        m.setattr(report_view.st, "caption", shown.append)
+        report_view._present_holdings({i: 0.04 for i in names}, names)
+    assert shown[0].count("<b>") == 6 and "Direct Plan" not in shown[0]
+    assert shown[1] == "The other 19 holdings make up 76.0%."
 
 
 # -- models ---------------------------------------------------------------------------------------

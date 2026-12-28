@@ -24,19 +24,22 @@ PAGES = {
     "model": model_page,
     "model_edit": model_edit_page,
 }
-SECTIONS = {"clients": "Clients", "models": "Models"}
+SECTIONS = {"clients": ("Clients", ":material/group:"), "models": ("Models", ":material/layers:")}
 
 
 def _sidebar(log_out: Callable[[str], None]) -> None:
     here = "models" if state.route()["name"].startswith("model") else "clients"
     with st.sidebar:
         st.markdown(theme.BRAND, unsafe_allow_html=True)
-        st.caption(f"Logged in as {SS['session'].email}")
         with st.container(key="nav", gap="xsmall"):
-            for name, label in SECTIONS.items():
+            for name, (label, icon) in SECTIONS.items():
                 kind = "primary" if name == here else "tertiary"
-                st.button(label, key=f"nav_{name}", type=kind, width="stretch", on_click=go, args=(name,))
-        if st.button("Log out", key="log_out"):
+                st.button(label, key=f"nav_{name}", icon=icon, type=kind, width="stretch",
+                          on_click=go, args=(name,))  # fmt: skip
+        with st.container(key="account", gap="xsmall"):
+            st.caption(f"Logged in as {SS['session'].email}")
+            leave = st.button("Log out", key="log_out", icon=":material/logout:", type="tertiary")
+        if leave:
             log_out("You're logged out.")
             st.rerun()
 

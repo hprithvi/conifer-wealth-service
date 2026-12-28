@@ -34,16 +34,18 @@ def table(
     key: str,
     meanings: dict[str, str],
     text_columns: tuple[int, ...] = (0,),
+    marks: bool = True,
 ) -> str:
     """portfolio[c] is 0 for a Portfolio A column, 1 for B, None otherwise. Metric names in the first
-    column become links. Every column is right-aligned but the text_columns."""
+    column become links. Every column is right-aligned but the text_columns. Without marks the columns
+    keep their tint but not the A and B markers, for a report on one portfolio."""
 
     def cls(c: int, hit: bool = False) -> str:
         parts = [_cls(portfolio[c]), "" if c in text_columns else "cw-num", "cw-better" if hit else ""]
         return " ".join(x for x in parts if x)
 
     head = "".join(
-        f'<th class="{cls(c)}">{mark(portfolio[c]) if portfolio[c] is not None else ""}'
+        f'<th class="{cls(c)}">{mark(portfolio[c]) if marks and portfolio[c] is not None else ""}'
         + html.escape(h).replace("\n", "<br>")
         + "</th>"
         for c, h in enumerate(header)
@@ -79,6 +81,23 @@ def verdict_html(headline: str, better: list[tuple[int, str]], note: str, labels
     )
 
 
+def headline_html(headline: str, text: str, note: str) -> str:
+    """The same panel for one portfolio."""
+    return (
+        f'<div class="cw-verdict"><strong class="cw-verdict-head">{html.escape(headline)}</strong>'
+        f"<p>{html.escape(text)}</p><small>{html.escape(note)}</small></div>"
+    )
+
+
+def key_figures_html(items: list[tuple[str, str]], key: str, meanings: dict[str, str]) -> str:
+    """One portfolio's key figures, two to a row."""
+    cells = "".join(
+        f"<div><small>{metric_link(label, key, meanings)}</small><b>{html.escape(value)}</b></div>"
+        for label, value in items
+    )
+    return f'<div class="cw-keys">{cells}</div>'
+
+
 def findings_html(items: list[Finding], labels: list[str]) -> str:
     """A card for each finding: a line for each portfolio with its figure on the right."""
     cards = []
@@ -97,6 +116,36 @@ def findings_html(items: list[Finding], labels: list[str]) -> str:
             f"<ul>{''.join(rows)}</ul><small>{html.escape(f.note)}</small></div>"
         )
     return f'<div class="cw-findings">{"".join(cards)}</div>'
+
+
+def outcomes_html(title: str, rows: list[tuple[str, list[tuple[str, str]]]]) -> str:
+    """The clean view's figures on an evergreen panel, with a row for each portfolio. rows: (its name
+    as HTML, or nothing for a single one, and its figures)."""
+    body = "".join(
+        (f"<h3>{name}</h3>" if name else "")
+        + "<div>"
+        + "".join(f"<p><span>{html.escape(k)}</span><b>{html.escape(v)}</b></p>" for k, v in items)
+        + "</div>"
+        for name, items in rows
+    )
+    return f'<div class="cw-outcomes"><h2>{html.escape(title)}</h2>{body}</div>'
+
+
+def scores_html(scores: list[tuple[str, str, list[float]]], labels: list[str]) -> str:
+    """Scores out of 100 as bars: (name, what it means, a value for each portfolio)."""
+    cells = []
+    for name, meaning, values in scores:
+        bars = "".join(
+            '<div class="row">'
+            + (f"<span>{html.escape(label)}</span>" if len(values) > 1 else "")
+            + f'<i aria-hidden="true"><i class="{"b" if n else "a"}" style="width:{v:.0f}%"></i></i>'
+            + f"<b>{v:.0f}</b></div>"
+            for n, (label, v) in enumerate(zip(labels, values, strict=True))
+        )
+        cells.append(
+            f"<div><strong>{html.escape(name)}</strong>{bars}<small>{html.escape(meaning)}</small></div>"
+        )
+    return f'<div class="cw-scores">{"".join(cells)}</div>'
 
 
 def glossary_html(items: list[tuple[str, str]], key: str) -> str:

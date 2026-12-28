@@ -69,10 +69,55 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .st-key-nav button {{ padding: 0.5rem 0.8rem; border-radius: 10px; }}
 .st-key-nav button, .st-key-nav button div {{ justify-content: flex-start; text-align: left; }}
 .st-key-nav button[kind="tertiary"]:hover {{ background: rgba(243, 248, 241, 0.1); }}
-.st-key-nav button[kind="primary"] p {{ color: {FIELD}; font-weight: 600; }}
+.st-key-nav button[kind="primary"] :is(p, [data-testid="stIconMaterial"]) {{
+  color: {FIELD}; font-weight: 600;
+}}
 .st-key-nav button[kind="primary"]:hover {{ background: {LIME}; border-color: {LIME}; }}
 [data-testid="stSidebar"] button:focus-visible {{ outline: 3px solid {ON_FIELD}; outline-offset: 2px; }}
 [class*="st-key-row_"] {{ padding: 0.8rem 1.1rem; }}
+/* the account sits at the foot of the sidebar */
+@media (min-width: 769px) {{
+  [data-testid="stSidebar"][data-collapsed="false"] {{ width: 248px !important; }}
+}}
+[data-testid="stSidebarContent"] {{ display: flex; flex-direction: column; }}
+[data-testid="stSidebarUserContent"] {{ padding-bottom: 1rem; }}
+[data-testid="stSidebarUserContent"],
+[data-testid="stSidebarUserContent"] > div,
+[data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] {{
+  flex: 1; display: flex; flex-direction: column;
+}}
+[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-account) {{ margin-top: auto; }}
+.st-key-account {{ border-top: 1px solid rgba(213, 229, 219, 0.3); padding-top: 1rem; }}
+
+/* clients: the list, with each nickname above its age, beside a preview of the chosen one */
+.st-key-client_list {{ max-height: 65vh; overflow-y: auto; flex-wrap: nowrap; padding: 4px; }}
+.st-key-client_list button {{ padding: 0.55rem 0.9rem; border-radius: 10px; }}
+.st-key-client_list button, .st-key-client_list button div {{
+  justify-content: flex-start; text-align: left;
+}}
+.st-key-client_list button p {{ font-size: 0.88rem; line-height: 1.35; color: {MUTED}; }}
+.st-key-client_list button strong {{ display: block; font-size: 1.05rem; font-weight: 600; color: {TEXT}; }}
+.st-key-client_list button[kind="tertiary"]:hover {{ background: {PANEL}; }}
+.st-key-client_list button[kind="primary"], .st-key-client_list button[kind="primary"]:hover {{
+  background: #DDEBE2; border-color: #DDEBE2;
+}}
+.st-key-preview {{ padding: 1.5rem; }}
+.st-key-preview h2 {{ padding-top: 0; font-size: 1.9rem; }}
+.st-key-preview h3 {{ font-size: 1.2rem; padding-bottom: 0; }}
+.st-key-earlier button p {{ color: {GREEN_DARK}; text-decoration: underline; text-underline-offset: 3px; }}
+/* narrower windows: the preview goes below a shorter list */
+@media (max-width: 1000px) {{
+  [data-testid="stColumn"]:has(.st-key-client_list, .st-key-preview) {{ min-width: 100%; }}
+  .st-key-client_list {{ max-height: 40vh; }}
+}}
+.cw-bars {{ display: grid; gap: 0.7rem; }}
+.cw-bars > div {{
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 3.6rem;
+  gap: 0.9rem; align-items: center;
+}}
+.cw-bars i {{ display: block; height: 10px; border-radius: 5px; background: {RULE}; }}
+.cw-bars i > i {{ background: {GREEN}; }}
+.cw-bars b {{ text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }}
 
 /* the clean view for showing a client: larger type, no sidebar */
 .stApp:has(.st-key-present) :is([data-testid="stSidebar"], [data-testid="stExpandSidebarButton"]) {{
@@ -80,9 +125,45 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 }}
 .st-key-present {{ max-width: 1280px; margin: 0 auto; }}
 .st-key-present [data-testid="stMarkdownContainer"] {{ font-size: 1.15rem; }}
-.st-key-present .cw-figs {{ gap: 1.2rem 3.2rem; }}
-.st-key-present .cw-figs span {{ font-size: 1.05rem; }}
-.st-key-present .cw-figs b {{ font-size: clamp(2.2rem, 4vw, 3.4rem); }}
+.stApp:has(.st-key-present) [data-testid="stMainBlockContainer"] {{ padding-top: 2rem; }}
+.st-key-present h1 {{ font-size: clamp(1.8rem, 3.2vw, 2.6rem); }}
+.st-key-present h3 {{ font-size: 1.25rem; padding-bottom: 0.7rem; }}
+.cw-outcomes {{
+  background: {FIELD}; color: {ON_FIELD}; border-radius: 20px; padding: clamp(1.2rem, 3vw, 2.2rem);
+  margin-bottom: 1rem;
+}}
+.cw-outcomes :is(h2, h3) {{
+  color: {ON_FIELD_SOFT}; font-weight: 400; letter-spacing: 0; padding: 0 !important;
+}}
+.cw-outcomes h2 {{ font-size: 1.15rem; }}
+.st-key-present .cw-outcomes h3 {{
+  color: {ON_FIELD}; font-weight: 600; margin-top: 1.2rem; padding-top: 1rem !important;
+  border-top: 1px solid rgba(213, 229, 219, 0.3);
+}}
+.cw-outcomes .cw-mark-a {{ background: {LIME}; }}
+.cw-outcomes .cw-mark-b {{ background: #9DB8F2; }}
+.cw-outcomes > div {{
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(45%, 200px), 1fr));
+  gap: 1rem 1.5rem; margin-top: 0.9rem;
+}}
+.cw-outcomes p {{ margin: 0; }}
+.cw-outcomes span {{ font-size: 1rem; color: {ON_FIELD_SOFT}; }}
+.cw-outcomes p b {{
+  display: block; font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.1; letter-spacing: -0.04em;
+}}
+.cw-outcomes p:first-child b {{ color: {LIME}; }}
+.st-key-present_holds_1 .cw-bars i > i {{ background: {BLUE}; }}
+.cw-scores {{
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1.2rem 2.5rem;
+  margin-bottom: 1rem;
+}}
+.cw-scores small {{ display: block; color: {MUTED}; font-size: 0.95rem; line-height: 1.4; }}
+.cw-scores .row {{ display: flex; align-items: center; gap: 0.9rem; margin: 0.3rem 0; }}
+.cw-scores .row span {{ width: 4.5rem; font-size: 0.95rem; }}
+.cw-scores .row b {{ width: 2rem; text-align: right; font-variant-numeric: tabular-nums; }}
+.cw-scores i {{ display: block; flex: 1; height: 10px; border-radius: 5px; background: {RULE}; }}
+.cw-scores i > i {{ background: {GREEN}; }}
+.cw-scores i > i.b {{ background: {BLUE}; }}
 
 /* login: the whole window in evergreen with conifers along its foot, and the form on a white card */
 .stApp:has(.st-key-login) {{
@@ -287,6 +368,15 @@ a.cw-metric:hover {{ text-decoration-color: {TEXT} !important; }}
 .cw-finding li b {{
   margin-left: auto; padding-left: 1.2rem; white-space: nowrap; font-variant-numeric: tabular-nums;
 }}
+.cw-verdict p {{ margin: 0.6rem 0; }}
+/* one portfolio's key figures, as tall as the chart beside them */
+.cw-keys {{ display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }}
+.cw-keys > div {{
+  background: {PANEL}; border-radius: 12px; padding: 1rem;
+  display: flex; flex-direction: column; justify-content: center;
+}}
+.cw-keys b {{ font-size: 1.7rem; line-height: 1.25; font-weight: 700; letter-spacing: -0.03em; }}
+@media (min-width: 769px) {{ .cw-keys {{ min-height: 420px; }} }}
 </style>
 """
 
@@ -306,6 +396,18 @@ def figures(items: list[tuple[str, str]], before: list[str] | None = None) -> st
         for (k, v), w in zip(items, was, strict=True)
     )
     return f'<div class="cw-figs">{cells}</div>'
+
+
+def bars(items: list[tuple[str, float, str]], full: float | None = None) -> str:
+    """Named bars, longest first, each with its figure: (name, size, figure). full: the size that fills
+    a bar, when that isn't the longest."""
+    longest = full or max(size for _, size, _ in items)
+    rows = "".join(
+        f'<div><span>{html.escape(name)}</span><i aria-hidden="true">'
+        f'<i style="width:{size / longest:.1%}"></i></i><b>{html.escape(figure)}</b></div>'
+        for name, size, figure in items
+    )
+    return f'<div class="cw-bars">{rows}</div>'
 
 
 def panel_skeleton(message: str, rows: int) -> str:
