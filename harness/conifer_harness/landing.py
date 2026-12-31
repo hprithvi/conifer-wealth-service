@@ -1,4 +1,5 @@
-"""Words and the dummy portfolio for the logged-out landing page, in a version for each audience.
+"""Words and the dummy portfolio for the logged-out landing page, written for investors who choose
+their own investments.
 
 Every privacy statement here must stay literally true: it is checked against the schema by
 tests/test_landing.py.
@@ -8,13 +9,13 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-SAMPLE_SEED = 20261222  # fixes both the random portfolios and their simulated futures
-SAMPLE_CLIENT = "Sample client"
-SAMPLE_LABELS = ("Portfolio A", "Portfolio B")  # series names in the sample's tables and charts
-SAMPLE_TITLES = ("Client's (randomly generated)", "Model portfolio (randomly generated)")
-SAMPLE_NOTE = "Both portfolios are randomly generated for illustration. They are not recommendations."
+from conifer_harness.findings import Finding, Line
 
-# Instruments with full price history from 2023 to today, by kind. The sample portfolios are drawn
+SAMPLE_SEED = 20261222  # fixes both the random portfolio and its simulated futures
+SAMPLE_TITLE = "Sample portfolio (randomly generated)"
+SAMPLE_NOTE = "This portfolio is randomly generated for illustration. It is not a recommendation."
+
+# Instruments with full price history from 2023 to today, by kind. The sample portfolio is drawn
 # at random from these.
 SAMPLE_POOL = {
     "fund": [
@@ -53,23 +54,21 @@ def random_portfolio(rng, funds: int = 3, etfs: int = 1, stocks: int = 1) -> dic
     return {str(i): p / 100 for i, p in zip(isins, pct, strict=True)}
 
 
-def sample_portfolios(seed: int = SAMPLE_SEED) -> tuple[dict[str, float], dict[str, float]]:
+def sample_portfolio(seed: int = SAMPLE_SEED) -> dict[str, float]:
     import numpy as np
 
-    rng = np.random.default_rng(seed)
-    return random_portfolio(rng), random_portfolio(rng)
+    return random_portfolio(np.random.default_rng(seed))
 
 
 HEADLINE = "Ten good investments can still fall together."
 
-HERO_SUPPORT = "See which holdings move together, and what that could mean over the next 12 months."
+QUESTION = "You pick your own investments. See how they work together."  # under the headline
 
-# The question under the headline, for each audience. Distributors aren't registered as advisers, so
-# theirs doesn't speak of advice.
-QUESTIONS = {
-    "adviser": "How robust is your advised portfolio?",
-    "distributor": "How robust is your client's portfolio?",
-}
+HERO_SUPPORT = (
+    "For self-directed investors who already know their way around mutual funds, ETFs and stocks. Upload "
+    "your statement to see which holdings move together and which held your returns back."
+)
+NOT_ADVICE = "Data and analysis only. No advice, no product recommendations."
 
 
 MIX_TITLE = "What does each holding really add?"
@@ -115,102 +114,126 @@ MIX_HOLDINGS = [
 ]
 MIX_START = (0, 1, 2, 3, 4)  # positions in MIX_HOLDINGS
 
-INSIGHTS_TITLE = "What you'll know about the portfolio"
+INSIGHTS_TITLE = "What you'll know about your portfolio"
 INSIGHTS = [
     (
         "Which holdings are really the same bet",
-        "See what moves together, with three diversification scores from 0 to 100.",
+        "Every pair that moves closely together, with how closely and how much of your money is in it.",
+    ),
+    (
+        "What held your returns back",
+        "Each holding's effect on the portfolio's return, over 12 months and up to three years.",
     ),
     (
         "How wide the range of outcomes is",
-        "Bottom 10%, median and top 10% over 6 and 12 months, not a single guess.",
-    ),
-    (
-        "What your model would change",
-        "Both portfolios on the same prices and dates, with the better figures marked.",
+        "A bad case, a middle case and a good case from 10,000 simulations, not a single guess.",
     ),
 ]
-INSIGHTS_CLOSE = "The report is yours. Share it, talk it through, or keep it for your own prep."
-REPORT_CAPTION = "Page 1 of a sample of your report. Both portfolios are randomly generated."
+INSIGHTS_CLOSE = "What you do about it is up to you."
+
+# A made-up example of the report's first cards, with the made-up names from the list above.
+EXAMPLE = [
+    Finding(
+        "2 pairs move closely together",
+        [
+            Line("Usual Suspects and Top Fifty Buzz, 45% of the portfolio together", "0.96"),
+            Line("Usual Suspects and Patient Owl, 40% of the portfolio together", "0.88"),
+        ],
+        "Correlation: 1 means always together.",
+        1.0,
+    ),
+    Finding(
+        "What held returns back over the last 12 months",
+        [
+            Line("Small Fry, 20% of the portfolio, lost 8.0%", "-3.6 pts"),
+            Line("Tea & Coffee Services, 10% of the portfolio, lost 5.0%", "-1.5 pts"),
+        ],
+        "The portfolio returned +10.0% over the last 12 months.",
+        1.0,
+    ),
+]
+EXAMPLE_CAPTION = "An example with made-up holdings and figures."
 
 STEPS_TITLE = "From holdings to insight in three steps"
 STEPS = [
-    ("Upload the statements", "CAMS+KFintech for mutual funds, NSDL or CDSL for the demat account. A fund in "
+    ("Upload your statement", "CAMS+KFintech for mutual funds, NSDL or CDSL for the demat account. A fund in "
      "both is counted once."),
     ("Confirm the holdings", "Check what was read, and leave out anything you don't want analysed."),
-    ("See what stands out", "Look at the portfolio on its own, or next to a model you've built."),
+    ("See what stands out", "Start with what moves together and what held returns back, then go as deep "
+     "as you like."),
 ]  # fmt: skip
 
-PRIVACY_TITLE = "Control and privacy first"
-# As with QUESTIONS, the distributor version doesn't speak of advice.
-PRIVACY_LEADS = {
-    "adviser": "You handle the advisory, we handle the data.",
-    "distributor": "You handle the client, we handle the data.",
-}
-PRIVACY_CONTROL = "You stay in control, supercharged with data and insights."
+ROLE_TITLE = "The decisions stay with you"
+ROLE_LEAD = "You make the calls, we bring the data."
+ROLE_TEXT = (
+    "Conifer is a data and analysis tool for people who are comfortable reading a fund factsheet and making "
+    "up their own minds. We don't give investment advice, recommend products, manage money or take "
+    "orders. If you want someone to tell you what to buy, a SEBI-registered investment adviser is the "
+    "right person to ask."
+)
+ROLE_LEARN = "Read before you try it:"
+
+PRIVACY_TITLE = "Your statement stays private"
 PRIVACY_TEXT = (
-    "We never store sensitive client data. From the statements you upload, we keep only each holding's ISIN "
-    "and its percentage allocation, under the nickname you choose for the client. Never the actual amount. "
-    "The CAS itself is never stored."
+    "From the statement you upload, we keep only each holding's ISIN and its percentage allocation, and "
+    "only if you save. Never the actual amount. The CAS itself is never stored."
 )
 
 TEAM_TITLE = "Who's behind Conifer"
 TEAM_NAMES = "Prithvi and Suman"
 TEAM_TEXT = (
-    "We've seen some of the challenges mutual fund distributors and investment advisers face. We want to "
-    "use our experience in finance and tech to make their work easier, by empowering them with data and "
-    "insights. We'd like to hear from advisers and distributors about what helps in a client "
-    "conversation, and what doesn't."
+    "We work across finance and tech, and we want people who manage their own money to have clear data to do "
+    "it with. This is an early version. We'd like to hear what helps you understand your portfolio, and "
+    "what doesn't."
 )
 
 REQUEST_TITLE = "Request access"
-REQUEST_HEADING = "Try it on one real client"
+REQUEST_HEADING = "Try it on your own portfolio"
 REQUEST_INTRO = (
     "Conifer is open by invitation while we test it. Tell us where to reach you and we'll be in touch."
 )
 REQUEST_STORED = (
-    "We store your email, role, note and which email link brought you here, to reply to you and to see "
+    "We store your email, role, note and which link brought you here, to reply to you and to see "
     "who finds Conifer useful. Kept for 12 months."
 )
 REQUEST_DONE = "Thank you. Your request is in, and we'll reply by email."
 
 PRIVACY_SUMMARY = (
-    "Conifer never stores a client's name, PAN or any other personal detail. For each holding it keeps "
-    "only which fund or stock it is and its percentage weight - the same information as a model "
-    "portfolio on a fund factsheet. On its own that says nothing about who the client is or how much "
-    "money they have. Statements are read in memory while you wait, and nothing from the CAS file "
-    "itself is ever saved."
+    "Conifer never stores your name, PAN or any other personal detail beyond your login email. For each "
+    "holding it keeps only which fund or stock it is and its percentage weight. That doesn't say how much "
+    "money you have. Statements are read in memory while you wait, and nothing from the CAS file itself is "
+    "ever saved."
 )
 
 PRIVACY_STORED = [
     "Your login email address (to send your login code).",
-    "The nickname you give each client. Never a real name, PAN, email address or phone number: "
-    "the app and the database both refuse a nickname that looks like one.",
-    "Each saved portfolio's name (which also refuses a PAN, email address or phone number) and the "
-    "date it was saved.",
+    "One portfolio, if you save it: its name, which is the statement's date, and the date you saved it. "
+    "Saving a new statement replaces it.",
+    "Models you build to compare with it. The app and the database both refuse a name that looks like a "
+    "PAN, email address or phone number.",
     "For each holding: only its ISIN (the fund or stock identifier) and its percentage weight.",
-    "For each report you run: the settings used (horizon, number of simulations, dates of price "
-    "history), so the numbers can be reproduced.",
+    "For each report you run on a saved portfolio: the settings used (horizon, number of simulations, seed, "
+    "dates of price history), so the numbers can be reproduced.",
 ]
 
 PRIVACY_NOT_STORED = [
     "The CAS PDF file and its password: read in memory while the statement is parsed, then gone. "
     "Neither is written to disk, the database or any log.",
-    "Investor names, PAN, addresses, email addresses, phone numbers, folio numbers, demat account "
-    "numbers, units held or rupee values from the statement.",
+    "Your name, PAN, address, phone number, folio numbers, demat account numbers, units held or rupee "
+    "values from the statement.",
     "Anything about holdings you choose to leave out.",
 ]
 
 PRIVACY_REQUESTS = [
-    "If you request access: your email address, role, optional note, the page version you saw and the "
-    "campaign tags in the link you used. They are cleared after 12 months, or sooner if you ask.",
+    "If you request access: your email address, what describes you, optional note, the page version you "
+    "saw and the campaign tags in the link you used. They are cleared after 12 months, or sooner if you ask.",
     "Visits to this page are counted by campaign: the page version, campaign tags, what was opened and "
     "when. Conifer doesn't record your IP address or anything that identifies you in these counts.",
 ]
 
 PRIVACY_OTHER = [
-    "Each adviser can only see, change or delete their own clients and portfolios; the database "
-    "enforces this for every request.",
+    "You can only see, change or delete your own portfolio and models; the database enforces this for "
+    "every request. You can delete your portfolio at any time.",
     "Reports and PDFs are built on request and not kept; downloading one saves it only on your device.",
     "Supabase, which hosts the database, keeps its own sign-in records (such as login times and IP "
     "addresses) for security. Streamlit, which hosts this page, keeps its own server logs.",
@@ -234,7 +257,7 @@ CAS_STEPS = {
             "Statement type: **Summary**. That's all Conifer needs: current holdings and values.",
             "As on: **today's date**.",
             "Folio listing: **Without zero balance folios**.",
-            "Enter the investor's **registered email address**. PAN is optional.",
+            "Enter your **registered email address**. PAN is optional.",
             "**Set a password** of your choice. You'll type it here to open the statement.",
             "Click **Submit**. The PDF arrives by email, usually within minutes.",
         ],
@@ -243,18 +266,18 @@ CAS_STEPS = {
         "https://nsdlcas.nsdl.com/",
         [
             "NSDL and CDSL email a CAS every month to investors with a demat account that had "
-            "activity; the latest one is usually in the investor's inbox.",
-            "To request one, open NSDL's CAS site (link below) and follow the steps for the investor's PAN.",
-            "The PDF password is the investor's PAN in capitals (for some statements, PAN plus "
+            "activity; the latest one is usually in your inbox.",
+            "To request one, open NSDL's CAS site (link below) and follow the steps for your PAN.",
+            "The PDF password is your PAN in capitals (for some statements, PAN plus "
             "date of birth; the email says which).",
         ],
     ),
     "Shares, ETFs and funds in demat: CDSL CAS": (
         "https://www.cdslindia.com/CAS/LoginCAS.aspx",
         [
-            "Open CDSL's CAS page (link below) and log in or register with the investor's PAN.",
+            "Open CDSL's CAS page (link below) and log in or register with your PAN.",
             "Download the latest consolidated statement.",
-            "The PDF password is the investor's PAN in capitals.",
+            "The PDF password is your PAN in capitals.",
         ],
     ),
 }
@@ -276,21 +299,3 @@ FOOTER_SOURCES = "Based on end-of-day prices from AMFI and NSE."
 FOOTER_RISK = "Outcomes are simulated from past prices and are not guaranteed."  # follows the disclaimer
 
 CONTACT_EMAIL = "contact@coniferwealth.in"
-
-
-def methodology(repo_rate_text: str) -> str:
-    return (
-        "**Methodology.** Possible futures come from a Monte Carlo simulation by block bootstrap: "
-        "each of 10,000 simulated years is stitched together from blocks of 20 real consecutive "
-        "trading days of the portfolio's past daily returns, so real crashes and the way holdings "
-        "move together are kept. Each login uses one fixed seed, so the same prices always give the "
-        f"same numbers. Sharpe ratios use the {repo_rate_text} as the risk-free rate."
-    )
-
-
-def data_sources(first: str, last: str) -> str:
-    return (
-        f"**Data sources.** End-of-day prices from {first} to {last}: mutual fund NAVs from AMFI "
-        "(via mfapi.in), stock and ETF closing prices from NSE bhavcopies. Fund and stock details "
-        "from the AMFI scheme list and the casparser ISIN master."
-    )

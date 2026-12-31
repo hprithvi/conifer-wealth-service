@@ -1,4 +1,4 @@
-# Landing page and cold-email campaigns
+# Landing page and campaigns
 
 The Streamlit app (`harness/app.py`) opens on a public landing page. Visitors can read about Conifer,
 open a sample report and request access. Logging in stays invite-only.
@@ -6,18 +6,17 @@ open a sample report and request access. Logging in stays invite-only.
 ## The pictures
 
 The first screen's drawing, `harness/static/landing/falling-together.svg`, is an illustration and shows no
-figures. `python harness/scripts/draw_hero.py` draws it again after a change to its sizes. The report picture further down, `report-page.png`, is a saved first page of the sample report, so
-opening the page runs no simulation for either. The full sample report is built from the latest prices
-when a visitor opens it, so it can differ a little from the picture.
+figures. `python harness/scripts/draw_hero.py` draws it again after a change to its sizes.
+The cards further down use made-up holdings and figures, and say so. The full sample report is built from
+the latest prices when a visitor opens it.
 
 ## Email links
 
-Add tags to the app's address:
+Add tags to the app's address. Every visit is recorded as `investor`:
 
-`https://YOUR-APP.streamlit.app/?for=adviser&c=ria-jan&v=a`
+`https://YOUR-APP.streamlit.app/?c=diy-jan&v=a`
 
-- `for`: `adviser` or `distributor`. Picks the page version; anything else shows the adviser one.
-- `c`: the campaign, such as `ria-jan`.
+- `c`: the campaign, such as `diy-jan`.
 - `v`: the email version, such as `a` or `b`.
 
 `c` and `v` take up to 32 lower-case letters, digits, `-` and `_`. Anything else is dropped. Never put
@@ -31,19 +30,20 @@ a recipient's name, email or a personal code in a link: the page says visits are
   Cleared after 12 months, on the next page visit or report run.
 
 The app writes with the public Supabase key, which can only call two checked functions and can't read
-either table (`backend/conifer/db/005_interest.sql`). They stop at 5,000 events and 200 requests an hour.
+either table (`backend/conifer/db/005_interest.sql`, `006_investors.sql`). They stop at 5,000 events and 200 requests an hour.
 
 ## Reading the results
 
 ```bash
 python harness/scripts/interest_report.py             # all campaigns, then the list of requests
-python harness/scripts/interest_report.py ria-jan     # one campaign
+python harness/scripts/interest_report.py diy-jan     # one campaign
 python harness/scripts/invite_testers.py someone@example.org
 ```
 
 ## Deploying on Streamlit Community Cloud
 
-1. Apply the database changes: `python harness/scripts/apply_schema.py`.
+1. Apply the database changes: `python harness/scripts/apply_schema.py`. Without `006_investors.sql` the
+   database refuses this page's visits and access requests.
 2. Create the app from this repository with main file `harness/app.py` and Python 3.12.
 3. Add these as top-level secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `PRICES_DATABASE_URL`. **Don't**
    add `SUPABASE_SERVICE_ROLE_KEY` or `DATABASE_URL`: only the scripts use them, from your own computer.

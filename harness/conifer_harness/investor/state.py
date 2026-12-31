@@ -1,4 +1,4 @@
-"""What the logged-in pages share: where the adviser is, unsaved work, and saving with a name check.
+"""What the logged-in pages share: where the investor is, unsaved work, and their one portfolio.
 
 Moving between pages goes through go(), used as a button callback. It first keeps the edits on the
 page being left, because Streamlit forgets a widget's value once the widget isn't drawn.
@@ -11,6 +11,7 @@ import re
 import streamlit as st
 
 from conifer_harness import services
+from conifer_harness.store import Client, Portfolio, check_label, round_weights
 
 SS = st.session_state
 KEEP = "keep_"  # widgets whose key starts with this keep their value while they're off the page
@@ -35,7 +36,7 @@ def keep_widgets() -> None:
 
 # -- moving around --------------------------------------------------------------------------------
 def route() -> dict:
-    return SS.setdefault("route", {"name": "clients"})
+    return SS.setdefault("route", {"name": "home"})
 
 
 def commit() -> None:
@@ -49,7 +50,7 @@ def commit() -> None:
 
 def go(name: str, **where) -> None:
     commit()
-    for key in ("confirm", "cas_save_dup", "model_save_dup"):
+    for key in ("confirm", "model_save_dup"):
         SS.pop(key, None)
     SS["route"] = {"name": name, **where}
 
@@ -63,15 +64,6 @@ def show_flash() -> None:
         st.success(SS.pop("flash_page"))
 
 
-def present(data: dict) -> None:
-    commit()
-    SS["present"] = data
-
-
-def stop_presenting() -> None:
-    SS.pop("present", None)
-
-
 def ask(kind: str, item_id: str) -> None:
     SS["confirm"] = (kind, item_id)
     close_popover()
@@ -83,7 +75,7 @@ def close_popover() -> None:
 
 
 def confirm_delete(kind: str, item_id: str, question: str, label: str) -> bool:
-    """The question before anything is deleted. True once the adviser has said yes."""
+    """The question before anything is deleted. True once the investor has said yes."""
     if SS.get("confirm") != (kind, item_id):
         return False
     with st.container(border=True, key=f"confirm_{kind}"):
@@ -98,7 +90,7 @@ def confirm_delete(kind: str, item_id: str, question: str, label: str) -> bool:
 
 # -- small helpers --------------------------------------------------------------------------------
 def md(text: str) -> str:
-    """Text an adviser typed, safe to put inside Markdown."""
+    """Text someone typed, safe to put inside Markdown."""
     return re.sub(r"([\\`*_\[\]<>#$:~|])", r"\\\1", text)
 
 
@@ -125,22 +117,58 @@ def names_changed() -> None:
     close_popover()
 
 
-# -- saving ---------------------------------------------------------------------------------------
-def save_checked(key: str, label: str, kind: str, weights: dict[str, float], client_id: str | None):
-    """Save, unless this client already has a portfolio of this kind with the same name: then ask
-    whether to replace it or keep both. Returns (id, label) once saved, else None."""
+# -- the one portfolio ----------------------------------------------------------------------------
+# An investor has one portfolio. The database files a portfolio under a client, so theirs goes under a
+# single entry with this fixed name. Nobody types it or sees it.
+MINE = "My portfolio"
+
+
+def _my_entry() -> Client | None:
+    return next((c for c in store().clients() if c.nickname == MINE), None)
+
+
+def my_portfolio() -> Portfolio | None:
+    entry = _my_entry()
+    if entry is None:
+        return None
+    mine = [p for p in store().portfolios_with_sizes() if p.client_id == entry.id and p.kind == "current"]
+    return mine[0] if mine else None  # newest first
+
+
+def save_mine(label: str, values: dict[str, float]) -> str:
+    """Save the portfolio in place of the one there was. The new one goes in first, so a failure never
+    loses both. Returns its id."""
+    check_label(label)
+    round_weights(values)  # refuse a bad portfolio before writing anything
+    entry = _my_entry() or store().add_client(MINE)
+    old = store().portfolios(kind="current", client_id=entry.id)
+    new = store().save(label, "current", values, entry.id)
+    for p in old:
+        store().delete_portfolio(p.id)
+    return new
+
+
+def delete_mine() -> None:
+    entry = _my_entry()
+    if entry is not None:
+        store().delete_client(entry.id)
+    SS.pop("reports", None)
+
+
+def my_models() -> list[Portfolio]:
+    return [p for p in store().portfolios_with_sizes() if p.kind == "model" and p.client_id is None]
+
+
+# -- saving a model -------------------------------------------------------------------------------
+def save_model(key: str, label: str, weights: dict[str, float]):
+    """Save, unless there is already a model with the same name: then ask whether to replace it or keep
+    both. Returns (id, label) once saved, else None."""
     pending = SS.get(f"{key}_dup")
     if pending is None:
-        existing = store().same_name(label, kind, client_id)
+        existing = store().same_name(label, "model", None)
         if existing is None:
-            return store().save(label, kind, weights, client_id), label
-        SS[f"{key}_dup"] = {
-            "label": label,
-            "kind": kind,
-            "weights": weights,
-            "client_id": client_id,
-            "old": existing.id,
-        }
+            return store().save(label, "model", weights), label
+        SS[f"{key}_dup"] = {"label": label, "weights": weights, "old": existing.id}
         st.rerun()
     return None
 
@@ -151,16 +179,16 @@ def duplicate_prompt(key: str):
     if not pending:
         return None
     st.warning(
-        f"There's already a portfolio called **{md(pending['label'])}**. Replace it or save as a new copy?"
+        f"There's already a model called **{md(pending['label'])}**. Replace it or save as a new copy?"
     )
     c1, c2, c3 = st.columns(3)
-    args = (pending["kind"], pending["weights"], pending["client_id"])
+    args = ("model", pending["weights"], None)
     if c1.button("Replace it", type="primary", key=f"{key}_replace"):
         SS.pop(f"{key}_dup")
         return store().replace(pending["old"], pending["label"], *args), pending["label"]
     if c2.button("Save as a new copy", key=f"{key}_copy"):
         SS.pop(f"{key}_dup")
-        label = store().copy_name(pending["label"], pending["kind"], pending["client_id"])
+        label = store().copy_name(pending["label"], "model", None)
         return store().save(label, *args), label
     if c3.button("Cancel", key=f"{key}_cancel"):
         SS.pop(f"{key}_dup")

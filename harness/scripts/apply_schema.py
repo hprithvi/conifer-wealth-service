@@ -20,6 +20,7 @@ FILES = [
     "003_user_seed.sql",
     "004_label_privacy.sql",
     "005_interest.sql",
+    "006_investors.sql",
 ]
 DB_DIR = ROOT / "backend" / "conifer" / "db"
 

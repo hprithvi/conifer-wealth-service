@@ -1,5 +1,5 @@
-"""Reading statements for a new or existing client: upload, confirm the holdings, then save them or
-just look at the report. Also the walkthrough on a made-up statement, which saves nothing.
+"""Reading your statements: upload, confirm the holdings, then save them or just look at the report.
+Also the walkthrough on a made-up statement, which saves nothing.
 
 The unsaved work lives in SS["intake"]; nothing reaches the database before Save.
 """
@@ -14,19 +14,12 @@ import pandas as pd
 import streamlit as st
 
 from conifer_harness import landing
-from conifer_harness.adviser import state
-from conifer_harness.adviser.report_view import Source, compare_panel, report_panel
-from conifer_harness.adviser.state import SS, go, md, store
 from conifer_harness.cas_flow import read_statements, summarise, values_by_isin
+from conifer_harness.investor import models, state
+from conifer_harness.investor.report_view import Source, compare_panel, report_panel
+from conifer_harness.investor.state import SS, go, md
 from conifer_harness.sample_cas import SAMPLE_BANNER, read_sample
-from conifer_harness.store import (
-    Client,
-    StoreError,
-    check_label,
-    check_nickname,
-    prefixed_label,
-    round_weights,
-)
+from conifer_harness.store import StoreError
 
 CAS_IMAGE_DIR = Path(__file__).parents[2] / "static" / "cas"
 KIND_LABELS = {"etf": "ETF", "mutual_fund": "Mutual fund", "stock": "Stock"}
@@ -34,46 +27,33 @@ SAMPLE_MODEL_SEED = 11
 READ_ONLY = ["name", "isin", "kind", "variant", "group", "value", "sources", "note"]
 
 
-def start(client: Client | None = None) -> None:
-    """Button callback: begin with an empty upload page, for a new client or an existing one."""
-    SS["uploads"] = SS.get("uploads", 0) + 1  # a fresh uploader, not the last client's files
+def start() -> None:
+    """Button callback: begin with an empty upload page."""
+    SS["uploads"] = SS.get("uploads", 0) + 1  # a fresh uploader, not the last files
     go("statement")
-    SS["intake"] = {
-        "client_id": client.id if client else None,
-        "nickname": client.nickname if client else "",
-        "v": 0,
-    }
+    SS["intake"] = {"v": 0}
 
 
 def start_sample() -> None:
     go("statement")
-    SS["intake"] = {"client_id": None, "nickname": landing.SAMPLE_CLIENT, "v": 0, "sample": True}
+    SS["intake"] = {"v": 0, "sample": True}
     _read(SS["intake"], read_sample())
 
 
 def _read(it: dict, result: dict) -> None:
-    default = f"CAS {result['statementDate'] or ''}".strip()
-    it.update(result=result, kept=None, picks={}, name=default)
+    it.update(result=result, kept=None, picks={})
 
 
 def discard() -> None:
+    """Back to the portfolio, dropping the statement."""
     SS.pop("intake", None)
-    go("clients")
-
-
-def leave(it: dict) -> None:
-    """Back to where the statement was started from, dropping it."""
-    SS.pop("intake", None)
-    if it["client_id"]:
-        go("client", id=it["client_id"])
-    else:
-        go("clients")
+    go("home")
 
 
 def statement_page() -> None:
     it = SS.get("intake")
     if not it:
-        go("clients")
+        go("home")
         st.rerun()
     if it.get("result"):
         confirm_page(it)
@@ -100,28 +80,9 @@ def cas_guide() -> None:
             st.markdown(f"[Open the official page]({url})")
 
 
-def _new_nickname(text: str) -> str:
-    nickname = check_nickname(text)
-    if any(c.nickname == nickname for c in store().clients()):
-        raise StoreError(f"You already have a client called {nickname}.")
-    return nickname
-
-
 def upload_page(it: dict) -> None:
-    new = it["client_id"] is None
-    st.button("Back", key="intake_back", icon=":material/arrow_back:", type="tertiary",
-              on_click=leave, args=(it,))  # fmt: skip
-    st.title("New client" if new else f"Add a statement for {md(it['nickname'])}")
-    typed = it["nickname"]
-    if new:
-        typed = st.text_input(
-            "Client nickname",
-            value=it["nickname"],
-            max_chars=40,
-            key=f"intake_nickname_{it['v']}",
-            help="Only you see it. Don't use a real name, PAN, email address or phone number.",
-        )
-        it["live"] = {"nickname": typed}
+    st.button("Back", key="intake_back", icon=":material/arrow_back:", type="tertiary", on_click=discard)
+    st.title("Add your statement")
     st.markdown(
         "Add the **CAMS+KFintech** statement (mutual fund folios) and the **NSDL or CDSL** statement "
         "(stocks, ETFs, funds in demat) together for the whole portfolio. Up to 3 statements."
@@ -137,7 +98,7 @@ def upload_page(it: dict) -> None:
             f"Password for {f.name}",
             type="password",
             key=f"cas_pw_{i}_{f.name}",
-            help="CAMS/KFintech: the password you chose. NSDL/CDSL: the PAN in capitals.",
+            help="CAMS/KFintech: the password you chose. NSDL/CDSL: your PAN in capitals.",
         )
         for i, f in enumerate(files or [])
     ]
@@ -145,29 +106,18 @@ def upload_page(it: dict) -> None:
         "The PDF and its password stay in memory while it's read; neither is saved or logged. "
         "Only the holdings and their weights are kept, and only if you save them."
     )
-    buttons = st.container(horizontal=True)
-    read = buttons.button("Read statements", type="primary", key="cas_read")
-    skip = new and buttons.button("Skip the statement for now", key="intake_skip")
+    read = st.button("Read statements", type="primary", key="cas_read")
     with st.expander("How to get a CAS"):
         cas_guide()
     try:
-        if skip:
-            client = store().add_client(typed)
-            SS.pop("intake", None)
-            state.flash(f"Added {md(client.nickname)}.")
-            go("client", id=client.id)
-            st.rerun()
         if read:
-            nickname = _new_nickname(typed) if new else typed
             with st.spinner("Reading the statements\u2026"):
                 result = read_statements(
                     [(f.name, f.getvalue(), pw) for f, pw in zip(files or [], passwords, strict=True)]
                 )
-            it.pop("live", None)
-            it["nickname"] = nickname
             _read(it, result)
             st.rerun()
-    except (StoreError, ValueError) as exc:
+    except ValueError as exc:
         st.error(str(exc))
     finally:
         del passwords
@@ -213,7 +163,7 @@ def _totals(result: dict) -> None:
 
 
 def _matches(it: dict) -> dict[str, dict]:
-    """The lines the reader couldn't match, with the adviser's choice for each."""
+    """The lines the reader couldn't match, with the investor's choice for each."""
     picks = {}
     unmatched = it["result"]["unmatched"]
     st.subheader("2. Lines that need a match")
@@ -272,13 +222,10 @@ def _holdings(it: dict) -> set[str]:
 def confirm_page(it: dict) -> None:
     result, sample = it["result"], it.get("sample")
     st.button("Start again" if not sample else "Leave the sample", key="intake_back",
-              icon=":material/arrow_back:", type="tertiary", on_click=leave, args=(it,))  # fmt: skip
+              icon=":material/arrow_back:", type="tertiary", on_click=discard)  # fmt: skip
     st.title("Confirm the holdings")
     noun = "statements" if len(result.get("statements", [])) > 1 else "statement"
-    st.markdown(
-        f"**{md(it['nickname'])}** \u00b7 {result['source']} {noun}, values as of "
-        f"{result['statementDate'] or 'unknown date'}"
-    )
+    st.markdown(f"{result['source']} {noun}, values as of {result['statementDate'] or 'unknown date'}")
     if sample:
         st.info(f"{SAMPLE_BANNER} Nothing in this walkthrough is saved.", icon=":material/science:")
     for w in result["warnings"]:
@@ -289,46 +236,40 @@ def confirm_page(it: dict) -> None:
     values = values_by_isin(result, kept, picks)
 
     st.subheader("4. See the report")
-    name = it["name"]
-    if not sample:
-        name = st.text_input("Portfolio name", value=name, max_chars=60, key=f"intake_name_{it['v']}")
-    it["live"] = {"kept": kept, "picks": picks, "name": name}
-    label = prefixed_label(name, it["nickname"], date.today())
-    it["values"], it["label"] = values, label
+    it["live"] = {"kept": kept, "picks": picks}
+    it["values"] = values
     if not values:
         st.warning("Keep at least one holding to see a report.")
     if sample:
         st.button("See the report", type="primary", key="cas_analyse", disabled=not values,
                   on_click=go, args=("unsaved",))  # fmt: skip
         return
-    st.caption(f"Will be saved as: **{md(label)}**")
+    saved = state.my_portfolio()
+    if saved:
+        st.caption("Saving replaces the portfolio you saved before. Conifer keeps one at a time.")
+    else:
+        st.caption("Saving keeps each holding's ISIN and percentage weight, and nothing else from the CAS.")
     buttons = st.container(horizontal=True)
     save = buttons.button("Save and see report", type="primary", key="cas_save", disabled=not values)
     buttons.button("See report without saving", key="cas_analyse", disabled=not values,
                    on_click=go, args=("unsaved",))  # fmt: skip
+    if not save:
+        return
     try:
-        saved = _save(it, label, values) if save else None
-        saved = saved or state.duplicate_prompt("cas_save")
+        state.save_mine(_label(result), values)
     except StoreError as exc:
         st.error(str(exc))
         return
-    if saved:
-        pid, client_id = saved[0], it["client_id"]
-        SS.pop("intake", None)
-        SS[f"keep_pick_{client_id}"] = pid
-        SS[f"keep_tab_{client_id}"] = "Report"
-        state.flash(f"Saved {state.count(len(values), 'holding')} as {md(saved[1])}.")
-        go("client", id=client_id)
-        st.rerun()
+    SS.pop("intake", None)
+    SS["keep_tab_mine"] = "Report"
+    state.flash(f"Saved {state.count(len(values), 'holding')}.")
+    go("home")
+    st.rerun()
 
 
-def _save(it: dict, label: str, values: dict[str, float]):
-    if it["client_id"] is None:
-        # Check the portfolio first, so a refusal doesn't leave a client with nothing in it.
-        check_label(label)
-        round_weights(values)
-        it["client_id"] = store().add_client(it["nickname"]).id
-    return state.save_checked("cas_save", label, "current", values, it["client_id"])
+def _label(result: dict) -> str:
+    """The portfolio's name on its report, such as 'Statement of 2026-11-30'."""
+    return f"Statement of {result['statementDate'] or date.today().isoformat()}"
 
 
 # -- the report before saving ----------------------------------------------------------------------
@@ -338,38 +279,35 @@ def sample_model() -> Source:
 
 
 def unsaved_page() -> None:
-    from conifer_harness.adviser.client_page import model_source, models_for
-
     it = SS.get("intake")
     if not it or not it.get("values"):
-        go("clients")
+        go("home")
         st.rerun()
     sample = it.get("sample")
     st.button("Back to the holdings", key="unsaved_back", icon=":material/arrow_back:", type="tertiary",
               on_click=go, args=("statement",))  # fmt: skip
-    st.title("Sample report" if sample else f"{md(it['nickname'])}: not saved yet")
+    st.title("Sample report" if sample else "Not saved yet")
     if sample:
         st.info(f"{SAMPLE_BANNER} Nothing here is saved.", icon=":material/science:")
-        st.button("Add your first client" if not store().clients() else "New client", type="primary",
-                  key="sample_done", on_click=start)  # fmt: skip
+        st.button("Add my statement", type="primary", key="sample_done", on_click=start)
     else:
         st.caption("Go back to the holdings to save this portfolio.")
     names = {h["isin"]: h["name"] for h in it["result"]["holdings"]}
     for u in it["result"]["unmatched"]:
         names.update({c["isin"]: c["name"] for c in u["candidates"]})
-    source = Source(f"{it['label']} (not saved)", it["values"], names=names)
+    title = "Sample statement" if sample else f"{_label(it['result'])} (not saved)"
+    source = Source(title, it["values"], names=names)
     report, compare = st.tabs(["Report", "Compare with a model"], key="keep_tab_unsaved", on_change="rerun")
     if report.open:
         with report:
-            report_panel(source, it["nickname"], "unsaved")
+            report_panel(source, "unsaved")
     if compare.open:
         with compare:
             if sample:
-                models, load = {"sample": "Sample model"}, lambda _: sample_model()
+                choices, load = {"sample": "Sample model"}, lambda _: sample_model()
             else:
-                models = models_for(store().portfolios(kind="model"), it["client_id"], it["nickname"])
-                load = model_source
-            if not models:
-                st.info("No model portfolios yet. Build one on the Models page.")
+                choices, load = {p.id: p.label for p in state.my_models()}, models.model_source
+            if not choices:
+                st.info("No models yet. Build one on the Models page.")
             else:
-                compare_panel(source, models, load, it["nickname"], "unsaved")
+                compare_panel(source, choices, load, "unsaved")

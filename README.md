@@ -44,10 +44,12 @@ backend/
     functional/  end-to-end through the API
     golden/      locked expected outputs; any change in results fails
 frontend/        React + TypeScript app (Vite): home page, email-OTP login, consent, dashboard
-harness/         Streamlit app: public landing page, then the adviser tools behind login
-  conifer_harness/adviser/   logged-in pages, built around the client: client list, statements,
-                             reports and comparisons, a view to present, model library
-docs/            setup guides (auth-setup.md: Supabase email OTP; landing-page.md: cold-email campaigns)
+harness/         Streamlit app: public landing page, then one investor's portfolio behind login
+  conifer_harness/investor/  logged-in pages: my portfolio, statement upload, report, comparison with
+                             a model, model library
+  conifer_harness/issues.py  "What to look at first": closely moving pairs, what held returns back
+  content/                   the methods, data and storage page
+docs/            setup guides (auth-setup.md: Supabase email OTP; landing-page.md: campaign links and results)
 ```
 
 ## Running it locally

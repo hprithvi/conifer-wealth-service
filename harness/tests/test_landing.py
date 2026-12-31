@@ -3,8 +3,7 @@
 import re
 from pathlib import Path
 
-from conifer_harness import landing, landing_sample
-from conifer_harness.interest import AUDIENCES
+from conifer_harness import landing
 from conifer_harness.landing_charts import hero_art
 
 DB = Path(__file__).parents[2] / "backend" / "conifer" / "db"
@@ -12,7 +11,7 @@ CLIENT_TABLES = ("clients", "portfolios", "holdings", "runs", "user_settings")
 HERO_WORDS = (
     landing.HEADLINE,
     landing.HERO_SUPPORT,
-    *landing.QUESTIONS.values(),
+    landing.QUESTION,
 )
 
 
@@ -76,14 +75,17 @@ def test_landing_tables_hold_only_what_the_page_says():
     assert "campaign tags" in details and "12 months" in details and "IP address" in details
 
 
-def test_both_versions_are_complete_and_dont_promise_branding():
-    assert set(landing.QUESTIONS) == set(AUDIENCES)
-    assert set(landing.PRIVACY_LEADS) == set(AUDIENCES)
-    for words in (landing.QUESTIONS, landing.PRIVACY_LEADS):
-        assert not re.search("advi[sc]e|advisory", words["distributor"], re.I)
+def test_the_page_speaks_to_investors_and_promises_no_advice():
+    words = " ".join([*HERO_WORDS, landing.ROLE_LEAD, landing.ROLE_TEXT, landing.REQUEST_HEADING])
+    assert "self-directed" in words and "your" in words
+    assert not re.search(r"\bclients?\b|distributor|\bARN\b", words, re.I)
+    assert "No advice" in landing.NOT_ADVICE and "don't give investment advice" in landing.ROLE_TEXT
+
+
+def test_nothing_tells_an_investor_what_to_do():
     pairs = [*landing.INSIGHTS, *landing.STEPS]
-    words = " ".join([*HERO_WORDS, *(x for p in pairs for x in p)]).lower()
-    assert "white-label" not in words and "your logo" not in words and "your brand" not in words
+    words = " ".join([*HERO_WORDS, landing.MIX_TEXT, landing.INSIGHTS_CLOSE, *(x for p in pairs for x in p)])
+    assert not re.search(r"you should|we recommend|best (fund|stock)|\b(buy|sell)\b", words, re.I)
 
 
 def test_the_widget_never_names_a_real_product():
@@ -115,7 +117,6 @@ def test_privacy_text_matches():
     assert "only its ISIN" in stored and "percentage weight" in stored
     for claim in (
         "only each holding's ISIN and its percentage allocation",
-        "nickname",
         "CAS itself is never",
     ):
         assert claim in landing.PRIVACY_TEXT
@@ -136,15 +137,13 @@ def test_cas_reading_logs_nothing():
         assert not re.search(r"\bimport logging|\blogger\b|\bprint\(|\bopen\(|write_", src), f
 
 
-def test_sample_portfolios_are_random_draws_that_add_up():
-    a, b = landing.sample_portfolios()
-    assert a != b and landing.sample_portfolios() == (a, b)  # random, but the same on every visit
-    for p in (a, b):
-        assert abs(sum(p.values()) - 1) < 1e-9 and min(p.values()) >= 0.05
-        kinds = [k for isin in p for k, pool in landing.SAMPLE_POOL.items() if isin in pool]
-        assert sorted(kinds) == ["etf", "fund", "fund", "fund", "stock"]
-    assert landing.sample_portfolios(1) != (a, b)
-    assert "randomly generated" in landing.SAMPLE_NOTE and "not recommendations" in landing.SAMPLE_NOTE
+def test_the_sample_portfolio_is_a_random_draw_that_adds_up():
+    p = landing.sample_portfolio()
+    assert landing.sample_portfolio() == p != landing.sample_portfolio(1)  # random, but the same every visit
+    assert abs(sum(p.values()) - 1) < 1e-9 and min(p.values()) >= 0.05
+    kinds = [k for isin in p for k, pool in landing.SAMPLE_POOL.items() if isin in pool]
+    assert sorted(kinds) == ["etf", "fund", "fund", "fund", "stock"]
+    assert "randomly generated" in landing.SAMPLE_NOTE and "not a recommendation" in landing.SAMPLE_NOTE
 
 
 def test_the_hero_is_a_drawing_without_figures():
@@ -155,8 +154,6 @@ def test_the_hero_is_a_drawing_without_figures():
     folder = Path(__file__).parents[1] / "static" / "landing"
     assert "app/static/landing/falling-together.svg" in art
     assert "<text" not in (folder / "falling-together.svg").read_text()
-    assert landing_sample.PAGE_FILE.read_bytes().startswith(b"\x89PNG")
-    assert landing_sample.PAGE_FILE.stat().st_size < 600_000
 
 
 def test_cas_screenshots_exist_and_are_small():

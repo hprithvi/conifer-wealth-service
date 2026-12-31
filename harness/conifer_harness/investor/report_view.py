@@ -1,4 +1,4 @@
-"""Running an analysis, the on-screen report, and the clean view for showing it to a client."""
+"""Running an analysis, and the on-screen report."""
 
 from __future__ import annotations
 
@@ -9,8 +9,7 @@ from dataclasses import dataclass, field
 
 import streamlit as st
 
-from conifer_harness import charts, services, tables, theme
-from conifer_harness.adviser import state
+from conifer_harness import charts, issues, services, tables
 from conifer_harness.analysis import (
     DEFAULT_HORIZON,
     PERCENTILE_ROWS,
@@ -20,11 +19,11 @@ from conifer_harness.analysis import (
     analyse_portfolio,
     compare_portfolios,
 )
-from conifer_harness.findings import findings, short_names
+from conifer_harness.findings import findings
+from conifer_harness.investor import state
 from conifer_harness.measures import (
     OTHER,
     VOLATILITY,
-    at_a_glance,
     glossary,
     key_figures,
     pct,
@@ -79,18 +78,17 @@ def names_and_listings(isins: set[str], extra: dict[str, str] | None = None):
 def finish(
     report: Report,
     titles: list[str],
-    client: str,
     extra_names: dict | None = None,
-    prepared_by: str | None = None,
+    prepared_for: str | None = None,
 ) -> dict:
     isins = set().union(*(set(a.saved) | set(a.weights) for a in report.portfolios))
     names, listings = names_and_listings(isins, extra_names)
     rf = services.risk_free()
-    ctx = ReportContext(client, titles, names, listings, prepared_by or SS["session"].email, rf.describe())
+    ctx = ReportContext(titles, names, listings, prepared_for or SS["session"].email, rf.describe())
     return {"report": report, "ctx": ctx, "pdf": build_pdf(report, ctx)}
 
 
-def _build(source: Source, model: Source | None, client: str, horizon: int, worst: bool) -> dict:
+def _build(source: Source, model: Source | None, horizon: int, worst: bool) -> dict:
     rf = services.risk_free().rate
     if model is None:
         report = analyse_portfolio(
@@ -114,7 +112,7 @@ def _build(source: Source, model: Source | None, client: str, horizon: int, wors
             worst_case_only=worst,
         )
         titles, saved, against = [source.title, model.title], model.id, source.id
-    data = finish(report, titles, client, {**source.names, **(model.names if model else {})})
+    data = finish(report, titles, {**source.names, **(model.names if model else {})})
     if saved and (model is None or against):
         last = report.portfolios[-1]
         try:
@@ -132,7 +130,7 @@ def _key(source: Source, model: Source | None, horizon: int, worst: bool) -> tup
 
 
 def result(
-    source: Source, model: Source | None, client: str, horizon: int, worst: bool = False, run: bool = True
+    source: Source, model: Source | None, horizon: int, worst: bool = False, run: bool = True
 ) -> dict | None:
     """{"data": ...} or {"error": ...}, kept for the session so each report runs (and is recorded)
     once. With run=False, only a result that's already there."""
@@ -141,10 +139,10 @@ def result(
     if key not in reports and run:
         try:
             with st.spinner("Loading prices and simulating…"):
-                reports[key] = {"data": _build(source, model, client, horizon, worst)}
+                reports[key] = {"data": _build(source, model, horizon, worst)}
         except (AnalysisError, StoreError) as exc:
             reports[key] = {"error": str(exc)}
-        except Exception as exc:  # noqa: BLE001  (the rest of the client's page must stay usable)
+        except Exception as exc:  # noqa: BLE001  (the rest of the page must stay usable)
             log.error("report failed: %s", type(exc).__name__)
             reports[key] = {"error": "The report couldn't be built right now. Try again in a minute."}
         while len(reports) > KEEP_REPORTS:
@@ -157,7 +155,7 @@ def _show_result(found: dict, forget: Callable[[], None], key: str) -> None:
         st.error(found["error"])
         st.button("Try again", key=f"{key}_retry", on_click=forget)
     else:
-        show_report(found["data"], key, present=True)
+        show_report(found["data"], key)
 
 
 def _forget(key: tuple) -> None:
@@ -169,14 +167,14 @@ def horizon_slider(key: str) -> int:
     return st.slider("Main horizon for the charts (months)", 1, 60, key=key)
 
 
-def report_panel(source: Source, client: str, key: str) -> None:
+def report_panel(source: Source, key: str) -> None:
     """The report on one portfolio, run as soon as it's opened."""
     horizon = horizon_slider(f"keep_{key}_horizon")
-    found = result(source, None, client, horizon)
+    found = result(source, None, horizon)
     _show_result(found, lambda: _forget(_key(source, None, horizon, False)), f"{key}_report")
 
 
-def compare_panel(source: Source, models: dict[str, str], load: Callable, client: str, key: str) -> None:
+def compare_panel(source: Source, models: dict[str, str], load: Callable, key: str) -> None:
     """The portfolio beside a model. models: id -> name to show; load(id) gives its Source."""
     pick_key, worst_key = f"keep_{key}_model", f"keep_{key}_worst"
     if SS.get(pick_key) not in models:
@@ -188,86 +186,9 @@ def compare_panel(source: Source, models: dict[str, str], load: Callable, client
     worst = cols[1].toggle("Verdict on bad case only", key=worst_key)
     model = load(pick)
     clicked = st.button("Run comparison", type="primary", key=f"{key}_compare")
-    found = result(source, model, client, horizon, worst, run=clicked)
+    found = result(source, model, horizon, worst, run=clicked)
     if found:
         _show_result(found, lambda: _forget(_key(source, model, horizon, worst)), f"{key}_cmp")
-
-
-# -- the clean view for showing a client -----------------------------------------------------------
-PLAIN = {"displayModeBar": False}
-TOP_HOLDINGS = 6  # named in the clean view; the rest are summed
-
-
-def present_view(data: dict) -> None:
-    """For a client to look at: the range of outcomes, then what the portfolio holds and how it is
-    diversified. Saved names can hold a nickname, so none is shown here."""
-    r: Report = data["report"]
-    ctx: ReportContext = data["ctx"]
-    many = r.is_comparison
-    with st.container(key="present"):
-        top = st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute")
-        top.title(verdict(r)[0] if many else "The portfolio at a glance", anchor=False, width="content")
-        top.button("Exit", key="present_exit", icon=":material/close:", on_click=state.stop_presenting)
-        if many:
-            better = [f"{r.portfolios[i].label} does better on {text}." for i, text in verdict(r)[1]]
-            st.markdown(" ".join(better) or "No measure differs by much.")
-        months = "1 month" if r.horizon_months == 1 else f"{r.horizon_months} months"
-        glance = at_a_glance(r)
-        rows = [
-            (f"{tables.mark(i)}{html.escape(a.label)}" if many else "", [(k, v[i]) for k, v, _ in glance])
-            for i, a in enumerate(r.portfolios)
-        ]
-        st.markdown(tables.outcomes_html(f"Possible outcomes over {months}", rows), unsafe_allow_html=True)
-        # a comparison has a row of fans above a row of holdings; one portfolio has them side by side
-        cols = (
-            [*st.columns(2, gap="large"), *st.columns(2, gap="large")]
-            if many
-            else [*st.columns(2, gap="large")]
-        )
-        n = len(r.portfolios)
-        for i, col in enumerate(cols[:n]):
-            col.plotly_chart(charts.fan_simple_ui(r, i), key=f"present_fan_{i}", config=PLAIN)
-        splits = type_splits(r, ctx)
-        for i, (col, a) in enumerate(zip(cols[n:], r.portfolios, strict=True)):
-            with col.container(key=f"present_holds_{i}"):
-                st.subheader(f"{a.label}: what it holds" if many else "What it holds", anchor=False)
-                kinds = sorted(splits[i][1].items(), key=lambda t: -t[1])
-                st.html(theme.bars([(k, w, pct(w, places=0)) for k, w in kinds], full=1.0))
-                if len(a.saved) > 1:
-                    st.subheader("Largest holdings", anchor=False)
-                    _present_holdings(a.saved, ctx.names)
-        st.subheader("How well it is diversified", anchor=False)
-        scores = [
-            (m.label.split(" (")[0], m.meaning, [m.get(a) for a in r.portfolios])
-            for m in OTHER
-            if m.key in SCORES
-        ]
-        st.markdown(tables.scores_html(scores, [a.label for a in r.portfolios]), unsafe_allow_html=True)
-        st.caption("Scores run from 0 to 100. Higher means better diversified.")
-        for a in r.portfolios:
-            if a.excluded:
-                share = sum(e.weight for e in a.excluded) / sum(a.saved.values())
-                whose = f"{a.label}: " if many else ""
-                st.caption(f"{whose}{pct(share)} has no usable prices, so the figures cover the rest.")
-        notes = data_notes(r, ctx.names)
-        if notes:
-            with st.expander("Notes on the data"):
-                st.markdown("\n".join(f"- {x}" for x in notes))
-        st.caption(f"Simulated from past prices, up to {r.prices_as_of}. {DISCLAIMER}")
-
-
-SCORES = ("spread", "independence", "offset")
-
-
-def _present_holdings(weights: dict[str, float], names: dict[str, str]) -> None:
-    ranked = sorted(weights.items(), key=lambda t: -t[1])
-    top = ranked[:TOP_HOLDINGS]
-    brief = short_names(weights, names, 40)
-    st.html(theme.bars([(brief[i], w, pct(w)) for i, w in top]))
-    others = ranked[TOP_HOLDINGS:]
-    if others:
-        word = "holding makes" if len(others) == 1 else f"{len(others)} holdings make"
-        st.caption(f"The other {word} up {pct(sum(w for _, w in others))}.")
 
 
 # -- the full report --------------------------------------------------------------------------------
@@ -299,33 +220,26 @@ def _measure_table(report: Report, measures, key: str, meanings: dict[str, str])
     )
 
 
-def show_report(data: dict, key: str = "report", present: bool = False) -> None:
+def show_report(data: dict, key: str = "report") -> None:
     r: Report = data["report"]
     ctx: ReportContext = data["ctx"]
     terms = glossary(r, ctx.risk_free_text)
     meanings = dict(terms)
     st.divider()
     st.header(TITLE)
-    lines = [f"Client: **{ctx.client}**"]
+    lines = []
     for a, title in zip(r.portfolios, ctx.titles, strict=True):
         lines.append(f"{a.label if r.is_comparison else 'Portfolio'}: **{title}**")
     st.markdown("  \n".join(lines))
-    st.caption(f"Prepared by {ctx.prepared_by} · prices as of {r.prices_as_of}")
-    with st.container(horizontal=True):
-        download(data, f"{key}_top")
-        if present:
-            st.button(
-                "Present",
-                key=f"present_{key}",
-                icon=":material/slideshow:",
-                on_click=state.present,
-                args=(data,),
-                help="A clean view to show the client: no nicknames, no other clients, nothing to edit.",
-            )
+    st.caption(f"Prepared for {ctx.prepared_for} · prices as of {r.prices_as_of}")
+    download(data, f"{key}_top")
     if data.get("unrecorded"):
         st.caption("This run couldn't be added to your record of runs. The figures aren't affected.")
     if r.is_comparison:
         st.caption("\u2713 and bold mark the figures where the model portfolio does better.")
+
+    if not r.is_comparison:
+        _issues(r, ctx, key, meanings)
 
     st.subheader("1. Summary")
     if r.is_comparison:
@@ -417,6 +331,28 @@ def show_report(data: dict, key: str = "report", present: bool = False) -> None:
         st.markdown("  \n".join(about(r, ctx)))
     download(data, f"{key}_bottom")
     st.caption(DISCLAIMER)
+
+
+def _issues(r: Report, ctx: ReportContext, key: str, meanings: dict[str, str]) -> None:
+    """What stands out in the portfolio, before anything else."""
+    a = r.current
+    with st.container(key=f"issues_{key}"):
+        st.subheader(issues.TITLE)
+        st.caption(issues.NOTE)
+        st.markdown(tables.findings_html(issues.issues(a, ctx.names), [a.label]), unsafe_allow_html=True)
+        head, rows = issues.pairs_table(a, ctx.names)
+        if len(rows) > issues.MAX_LINES:
+            with st.expander(f"All {len(rows)} pairs that move closely together"):
+                st.markdown(
+                    tables.table(head, rows, [None] * 3, None, key, meanings, text_columns=(0, 1)),
+                    unsafe_allow_html=True,
+                )
+        head, rows = issues.returns_table(a, ctx.names)
+        with st.expander("What each holding returned"):
+            st.markdown(
+                tables.table(head, rows, [None] * len(head), None, key, meanings), unsafe_allow_html=True
+            )
+            st.caption(issues.basis(a))
 
 
 def _side_by_side(report: Report, chart: Callable, key: str) -> None:

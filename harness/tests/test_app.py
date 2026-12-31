@@ -10,7 +10,8 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from conifer_harness import cas_flow, landing, landing_sample, services, theme
-from conifer_harness.adviser.clients import saved_ago, saved_on
+from conifer_harness.investor.home import saved_ago, saved_on
+from conifer_harness.investor.state import MINE
 from conifer_harness.logins import Login, Logins
 from conifer_harness.prices import FramePrices
 from conifer_harness.rates import RiskFreeRate
@@ -61,7 +62,7 @@ def on_login(at) -> bool:
     return any(t.key == "login_email" for t in at.text_input)
 
 
-def logged_in(email="test-adviser-1@example.com", route=None, **state) -> AppTest:
+def logged_in(email="test-investor-1@example.com", route=None, **state) -> AppTest:
     at = app()
     at.session_state["login_id"] = services.logins().start(
         Session("at", "rt", time.time() + 3600, "uid-" + email, email), time.time(), 3600
@@ -97,36 +98,44 @@ def test_only_the_landing_page_without_a_session(env):
     assert on_landing(at) and not on_login(at)
     assert not at.sidebar.button  # no pages until logged in
     page = texts(at)
-    assert landing.HEADLINE in page and landing.QUESTIONS["adviser"] in html.unescape(page)
+    assert landing.HEADLINE in page and landing.QUESTION in html.unescape(page)
     assert landing.HERO_SUPPORT in page
     assert [h.value for h in at.header] == [
         landing.MIX_TITLE,
         landing.INSIGHTS_TITLE,
         landing.STEPS_TITLE,
+        landing.ROLE_TITLE,
         landing.PRIVACY_TITLE,
         landing.TEAM_TITLE,
         landing.REQUEST_HEADING,
     ]
-    assert landing.TEAM_NAMES in page and landing.PRIVACY_LEADS["adviser"] in page
+    assert landing.TEAM_NAMES in page and landing.NOT_ADVICE in page
     assert "1. Summary" not in page  # the full sample opens on request
-    assert "never stores a client's name, PAN" in page and landing.REQUEST_STORED in page
+    assert "never stores your name, PAN" in page and landing.REQUEST_STORED in page
     assert landing.FOOTER_SOURCES in page
-    assert f"This is analysis, not investment advice. {landing.FOOTER_RISK}" in page
-    assert "block bootstrap" not in page and "repo rate" not in page  # the method is in the report
+    assert f"This is data and analysis, not investment advice. {landing.FOOTER_RISK}" in page
+    assert "block bootstrap" not in page and "repo rate" not in page  # that has its own page
 
 
-def test_the_link_picks_the_version_and_is_counted_once(env):
+def test_a_link_is_counted_once_and_old_adviser_links_still_work(env):
     at = app()
     at.query_params["for"] = "distributor"
     at.query_params["c"] = "mfd-jan"
     at.query_params["v"] = "b"
     at.run()
-    page = html.unescape(texts(at))
-    assert landing.QUESTIONS["distributor"] in page
-    assert landing.PRIVACY_LEADS["distributor"] in page and landing.PRIVACY_LEADS["adviser"] not in page
-    assert at.selectbox(key="request_role_page").value == "distributor"
+    assert landing.QUESTION in html.unescape(texts(at))
+    assert at.selectbox(key="request_role_page").value == "investor"
     at.run()
-    assert services.interest().events == [("page_view", "distributor", "mfd-jan", "b")]
+    assert services.interest().events == [("page_view", "investor", "mfd-jan", "b")]
+
+
+@pytest.mark.parametrize("view,shown", [("history", "For education only"), ("method", "block bootstrap")])
+def test_the_reading_pages_open_with_and_without_a_login(env, view, shown):
+    at = click(app().run(), f"open_{view}_role")
+    assert shown in texts(at) and not on_landing(at)
+    assert on_landing(click(at, "back"))
+    at = click(logged_in(), f"nav_{view}")
+    assert shown in texts(at)
 
 
 def test_the_sample_report_is_not_built_until_it_is_opened(env, monkeypatch):
@@ -139,14 +148,14 @@ def test_the_sample_report_is_not_built_until_it_is_opened(env, monkeypatch):
     assert built == [1]
 
 
-@pytest.mark.parametrize("button", ["sample_hero", "sample_pdf"])
+@pytest.mark.parametrize("button", ["sample_hero", "sample_insights"])
 def test_the_full_sample_report_opens_on_request(env, button):
     at = app().run()
     at.button(key=button).click().run()
     assert not at.exception
     page = texts(at)
-    assert "randomly generated for illustration" in page and "not recommendations" in page
-    assert "1. Summary" in page and "The model portfolio is" in page  # a full comparison
+    assert "randomly generated for illustration" in page and "not a recommendation" in page
+    assert "1. Summary" in page and "What to look at first" in page
     assert len(at.get("download_button")) == 2  # PDF, top and bottom
     assert [e[0] for e in services.interest().events] == ["page_view", "sample_report_viewed"]
 
@@ -207,7 +216,7 @@ def test_request_access(env, where):
     at.button(key=f"request_send_{where}").click().run()
     assert not at.exception
     interest = services.interest()
-    assert interest.requests == [("new@example.com", "adviser", "Hello", "")]
+    assert interest.requests == [("new@example.com", "investor", "Hello", "")]
     assert interest.events[-1][0] == "access_request_sent"
     assert ("access_request_clicked" in [e[0] for e in interest.events]) == (where == "dialog")
     assert landing.REQUEST_DONE in texts(at)
@@ -265,7 +274,7 @@ def test_login_link_and_back(env):
 
 
 def test_cas_guide_is_on_the_cas_page(env):
-    at = click(logged_in(), "new_client")
+    at = click(logged_in(), "add_statement")
     assert not at.exception
     assert "covers **mutual funds only**" in texts(at)
     assert len(at.get("image")) == 2  # the CAMS screenshots
@@ -284,19 +293,19 @@ def test_login_with_emailed_code(env):
     at.text_input(key="login_code").set_value(FakeAuth.CODE)
     at.button(key="verify_code").click().run()
     assert "Logged in as new.adviser@example.com" in " ".join(m.value for m in at.sidebar.caption)
-    assert at.title[0].value == "Clients"
+    assert at.title[0].value == "My portfolio"
 
 
 def test_a_code_you_already_have_works_without_sending_another(env):
     _, auth = env
-    auth.sent.append("test-adviser-1@example.com")  # e.g. a code from test_login_code.py
+    auth.sent.append("test-investor-1@example.com")  # e.g. a code from test_login_code.py
     at = login_view()
-    at.text_input(key="login_email").set_value("test-adviser-1@example.com")
+    at.text_input(key="login_email").set_value("test-investor-1@example.com")
     at.button(key="have_code").click().run()
     at.text_input(key="login_code").set_value(FakeAuth.CODE)
     at.button(key="verify_code").click().run()
-    assert at.title[0].value == "Clients"
-    assert auth.sent == ["test-adviser-1@example.com"]  # nothing new was sent
+    assert at.title[0].value == "My portfolio"
+    assert auth.sent == ["test-investor-1@example.com"]  # nothing new was sent
 
 
 def test_login_has_one_main_button_at_a_time(env):
@@ -356,10 +365,10 @@ def test_log_out_button(env):
     at = logged_in()
     at.sidebar.button(key="log_out").click().run()
     assert on_login(at)
-    assert auth.signed_out == ["test-adviser-1@example.com"]
+    assert auth.signed_out == ["test-investor-1@example.com"]
 
 
-def adviser_store(env, email="test-adviser-1@example.com"):
+def my_store(env, email="test-investor-1@example.com"):
     return PortfolioStore(FakeRest(env[0], "uid-" + email))
 
 
@@ -368,119 +377,58 @@ MOD = {"INF879O01027": 0.4, "INF179K01CN1": 0.3, "INE009A01021": 0.3}
 TODAY = date.today().isoformat()
 
 
-def saved_pair(env, email="test-adviser-1@example.com"):
-    """Client A with one portfolio, and a shared model. Returns (store, client, portfolio, model)."""
-    s = adviser_store(env, email)
-    c = s.add_client("Client A")
-    return s, c, s.save("Client A \u2013 CAS Nov", "current", CUR, c.id), s.save("Balanced", "model", MOD)
+def saved_pair(env, email="test-investor-1@example.com"):
+    """A saved portfolio and a model. Returns (store, portfolio, model)."""
+    s = my_store(env, email)
+    entry = s.add_client(MINE)
+    return s, s.save("Statement of November", "current", CUR, entry.id), s.save("Balanced", "model", MOD)
 
 
-def open_client(client, email="test-adviser-1@example.com", tab=None):
-    state = {f"keep_tab_{client.id}": tab} if tab else {}
-    return logged_in(email, route={"name": "client", "id": client.id}, **state)
-
-
-def reading(client=None, nickname="Client A"):
+def reading():
     """An unsaved statement, just read."""
     result = cas_flow.read_statements([("cams.pdf", b"%PDF-", "pw")], reader=lambda d, p: CAMS)
-    return {
-        "client_id": client.id if client else None,
-        "nickname": client.nickname if client else nickname,
-        "v": 0,
-        "result": result,
-        "kept": None,
-        "picks": {},
-        "name": "CAS",
-    }
+    return {"v": 0, "result": result, "kept": None, "picks": {}}
 
 
-def confirming(client=None, **kw):
-    return logged_in(route={"name": "statement"}, intake=reading(client, **kw))
+def confirming():
+    return logged_in(route={"name": "statement"}, intake=reading())
 
 
 def picker(at):
     return next(s for s in at.selectbox if s.key.startswith("un_s1-u1"))
 
 
-# -- clients --------------------------------------------------------------------------------------
-def test_first_visit_offers_a_client_or_the_sample(env):
+def mine(s):
+    return s.portfolios(kind="current")
+
+
+# -- my portfolio ---------------------------------------------------------------------------------
+def test_first_visit_offers_a_statement_or_the_sample(env):
     at = logged_in()
-    assert "No clients yet" in texts(at)
-    assert has(at, "new_client") and has(at, "cas_sample")
+    assert at.title[0].value == "My portfolio"
+    assert has(at, "add_statement") and has(at, "cas_sample") and not has(at, "delete_mine")
 
 
-def test_client_list_shows_the_latest_portfolio_and_searches(env):
-    s, a, _, _ = saved_pair(env)
-    s.save("Client A \u2013 CAS Dec", "current", {"INF879O01027": 1.0}, a.id)
-    b = s.add_client("Birch")
-    at = logged_in(chosen_client=a.id)
-    assert at.header[0].value == "Client A"
-    assert "\u00b7 1 holding" in " ".join(m.value for m in at.caption)
-    assert at.button(key=f"pick_{b.id}").label == "**Birch** No statement yet"
-    at.text_input(key="keep_client_search").set_value("bir").run()
-    assert has(at, f"open_{b.id}") and not has(at, f"open_{a.id}")
-    click(at, f"open_{b.id}")
-    assert at.title[0].value == "Birch" and "No portfolio yet" in texts(at)
-
-
-def test_choosing_a_client_previews_them_and_is_remembered(env):
-    s, a, _, _ = saved_pair(env)
-    s.add_client("Birch")
-    at = logged_in()
-    assert at.header[0].value == "Birch"  # A to Z
-    assert has(at, "preview_add") and not has(at, "preview_compare")
-    click(at, f"pick_{a.id}")
-    assert at.header[0].value == "Client A" and has(at, "preview_compare")
-    click(click(at, "nav_models"), "nav_clients")
-    assert at.header[0].value == "Client A"
-    at.text_input(key="keep_client_search").set_value("bir").run()
-    assert at.header[0].value == "Birch" and not has(at, f"pick_{a.id}")
-    at.text_input(key="keep_client_search").set_value("nobody").run()
-    assert "No client matches" in texts(at) and not at.header
-
-
-def test_preview_buttons_open_the_right_portfolio_and_tab(env):
-    s, a, old, _ = saved_pair(env)
-    new = s.save("Client A \u2013 CAS Dec", "current", {"INF879O01027": 1.0}, a.id)
-    at = click(logged_in(), f"earlier_{old}")
-    assert at.title[0].value == "Client A"
-    assert at.session_state[f"keep_pick_{a.id}"] == old
-    click(click(at, "back_to_clients"), "preview_compare")
-    assert at.session_state[f"keep_pick_{a.id}"] == new
-    assert at.session_state[f"keep_tab_{a.id}"] == "Compare with a model"
-    click(click(at, "back_to_clients"), f"open_{a.id}")
-    assert at.session_state[f"keep_tab_{a.id}"] == "Report"
-    click(click(at, "back_to_clients"), "preview_add")
-    assert at.title[0].value == "Add a statement for Client A"
-
-
-def test_preview_lists_at_most_three_earlier_statements(env):
-    s, a, oldest, _ = saved_pair(env)
-    for n in range(4):
-        s.save(f"Client A \u2013 {n}", "current", CUR, a.id)
-    at = logged_in()
-    earlier = [b.key for b in at.button if b.key.startswith("earlier_")]
-    assert len(earlier) == 3 and f"earlier_{oldest}" not in earlier
-
-
-def test_preview_shows_isins_when_names_cannot_be_read(env, monkeypatch):
-    saved_pair(env)
-
-    def down(isins):
-        raise RuntimeError("the prices database is down")
-
-    monkeypatch.setattr(services.prices(), "names", down)
-    at = logged_in()
-    assert not at.exception and "INF879O01027" in " ".join(h.proto.body for h in at.get("html"))
+@pytest.mark.parametrize("page", ["home", "add_statement", "nav_models", "confirm"])
+def test_nothing_offers_or_mentions_clients(env, page):
+    if page == "confirm":
+        at = confirming()
+    else:
+        saved_pair(env)
+        at = logged_in()
+        if page != "home":
+            click(at, page)
+    labels = " ".join(b.label for b in at.button) + " ".join(t.label for t in at.text_input)
+    assert "client" not in (texts(at) + labels).lower()
 
 
 def test_how_long_ago_a_statement_was_saved():
     p = Portfolio("p", "CAS", "current", "c", "2026-12-26T20:00:00+00:00", 2)
     assert saved_on(p) == "26 Dec 2026"
     assert [saved_ago(p, date(2026, 12, d)) for d in (26, 27, 28)] == [
-        "Saved today",
-        "Saved yesterday",
-        "Saved 2 days ago",
+        "saved today",
+        "saved yesterday",
+        "saved 2 days ago",
     ]
 
 
@@ -488,111 +436,79 @@ def test_bars_escape_names():
     assert "&lt;b&gt;" in theme.bars([("<b>", 0.5, "50%")])
 
 
-def test_new_client_without_a_statement_and_no_pan(env):
-    at = click(logged_in(), "new_client")
-    nickname = lambda: next(t for t in at.text_input if t.key.startswith("intake_nickname"))  # noqa: E731
-    nickname().set_value("ABCDE1234F")
-    click(at, "intake_skip")
-    assert "looks like a PAN" in texts(at) and env[0].rows["clients"] == []
-    nickname().set_value("Client A")
-    click(at, "intake_skip")
-    assert at.title[0].value == "Client A" and "Added Client A" in texts(at)
-
-
-def test_nothing_is_saved_while_reading_a_new_clients_statement(env, monkeypatch):
+def test_nothing_is_saved_while_reading_a_statement(env, monkeypatch):
     real = cas_flow.read_statements
-    from conifer_harness.adviser import statements
+    from conifer_harness.investor import statements
 
     monkeypatch.setattr(statements, "read_statements", lambda files: real(files, reader=lambda d, p: CAMS))
-    at = click(logged_in(), "new_client")
-    next(t for t in at.text_input if t.key.startswith("intake_nickname")).set_value("Client A")
+    at = click(logged_in(), "add_statement")
     at.file_uploader[0].upload("cams.pdf", b"%PDF-", "application/pdf").run()
     click(at, "cas_read")
     assert at.title[0].value == "Confirm the holdings"
     assert not at.file_uploader  # the PDF and its password are gone from the page
-    assert env[0].rows["clients"] == []
+    assert not any(env[0].rows.values())
 
 
-def test_a_taken_nickname_is_refused_before_reading(env):
-    adviser_store(env).add_client("Client A")
-    at = click(logged_in(), "new_client")
-    next(t for t in at.text_input if t.key.startswith("intake_nickname")).set_value("Client A")
-    click(at, "cas_read")
-    assert "already have a client called Client A" in texts(at)
-
-
-def test_rename_client_updates_portfolio_names(env):
-    s, c, pid, _ = saved_pair(env)
-    at = open_client(c)
-    at.text_input(key=f"rename_to_{c.id}").set_value("Cedar")
-    click(at, "rename_client")
-    assert at.title[0].value == "Cedar"
-    assert [p.label for p in s.portfolios(kind="current")] == ["Cedar \u2013 CAS Nov"]
-    at.text_input(key=f"rename_to_{c.id}").set_value("ABCDE1234F")
-    click(at, "rename_client")
-    assert "looks like a PAN" in texts(at) and [x.nickname for x in s.clients()] == ["Cedar"]
-
-
-def test_deleting_a_client_asks_first(env):
-    s, c, _, _ = saved_pair(env)
-    s.save("Client A \u2013 Own", "model", MOD, c.id)
-    at = open_client(c)
-    before = at.session_state["popovers"] if "popovers" in at.session_state else 0
-    click(at, "delete_client")
-    assert at.session_state["popovers"] == before + 1  # closed, so it can't cover the question
-    assert "1 saved portfolio and 1 model" in texts(at)
+def test_deleting_the_portfolio_asks_first_and_keeps_models(env):
+    s, _, _ = saved_pair(env)
+    at = click(logged_in(), "delete_mine")
     click(at, "confirm_no")
-    assert len(s.clients()) == 1 and not has(at, "confirm_yes")
-    click(at, "delete_client")
+    assert len(mine(s)) == 1 and not has(at, "confirm_yes")
+    click(at, "delete_mine")
     click(at, "confirm_yes")
-    assert s.clients() == [] and at.title[0].value == "Clients"
-    assert [p.label for p in s.portfolios()] == ["Balanced"]  # the shared model stays
+    assert mine(s) == [] and s.clients() == [] and has(at, "cas_sample")
+    assert [p.label for p in s.portfolios()] == ["Balanced"]
 
 
-def test_renaming_and_deleting_a_portfolio(env):
-    s, c, pid, _ = saved_pair(env)
-    at = open_client(c, tab="Holdings")
-    at.text_input(key=f"name_{pid}").set_value("November")
-    click(at, f"rename_{pid}")
-    assert s.portfolios(kind="current")[0].label == "Client A \u2013 November"
-    click(at, f"delete_{pid}")
-    assert len(s.portfolios(kind="current")) == 1  # not yet
-    click(at, "confirm_yes")
-    assert s.portfolios(kind="current") == [] and "No portfolio yet" in texts(at)
+def test_an_advisers_own_clients_are_never_touched(env):
+    """The adviser version of the app can share this database, so one login may have used both."""
+    s = my_store(env)
+    other = s.add_client("Ravi")
+    s.save("Ravi \u2013 CAS", "current", CUR, other.id)
+    s.save("Ravi \u2013 Own", "model", MOD, other.id)
+    at = logged_in()
+    assert has(at, "cas_sample") and "Ravi" not in texts(at)
+    click(confirming(), "cas_save")
+    assert len(mine(s)) == 2
+    click(click(logged_in(), "delete_mine"), "confirm_yes")
+    assert [c.nickname for c in s.clients()] == ["Ravi"] and len(s.portfolios()) == 2
+    assert "Ravi" not in texts(click(logged_in(), "nav_models"))
 
 
 # -- confirming a statement -----------------------------------------------------------------------
-def test_new_client_and_portfolio_saved_together(env):
-    s = adviser_store(env)
+def test_saving_opens_the_report(env):
+    s = my_store(env)
     at = confirming()
     assert [m.value for m in at.metric] == ["\u20b9175,000", "\u20b9173,000", "\u20b92,000", "\u20b90"]
     picker(at).set_value(None).run()
-    assert f"Client A \u2013 {TODAY} \u2013 CAS" in texts(at)  # the name it will be saved as
     click(at, "cas_save")
-    [c] = s.clients()
-    [p] = s.portfolios(kind="current", client_id=c.id)
-    assert p.label == f"Client A \u2013 {TODAY} \u2013 CAS"
+    [p] = mine(s)
+    assert p.label.startswith("Statement of ")
     assert s.holdings(p.id).keys() == {"INF879O01027", "INF200K01T51"}
-    assert at.title[0].value == "Client A" and "Saved 2 holdings" in texts(at)
-    assert "1. Summary" in [h.value for h in at.subheader]  # the report opens by itself
+    assert at.title[0].value == "My portfolio" and "Saved 2 holdings" in texts(at)
+    heads = [h.value for h in at.subheader]
+    assert heads[:2] == ["What to look at first", "1. Summary"]  # the report opens by itself
     assert "intake" not in at.session_state
 
 
-def test_a_failed_save_can_be_tried_again(env):
+def test_a_failed_save_loses_nothing_and_can_be_tried_again(env):
+    s, old, _ = saved_pair(env)
     env[0].fail_next = "holdings"
     at = click(confirming(), "cas_save")
-    assert "nothing was saved" in texts(at)
+    assert "nothing was saved" in texts(at) and [p.id for p in mine(s)] == [old]
     click(at, "cas_save")
-    assert len(adviser_store(env).clients()) == 1 and at.title[0].value == "Client A"
+    [p] = mine(s)
+    assert p.id != old and at.title[0].value == "My portfolio"
 
 
-def test_a_new_statement_keeps_the_old_portfolio(env):
-    s, c, old, _ = saved_pair(env)
-    at = click(confirming(c), "cas_save")
-    pick = at.selectbox(key=f"keep_pick_{c.id}")
-    assert len(pick.options) == 2 and pick.options[0].endswith("(latest)") and pick.value != old
-    pick.set_value(old).run()
-    assert not at.exception and "1. Summary" in [h.value for h in at.subheader]
+def test_there_is_only_ever_one_portfolio(env):
+    s, old, _ = saved_pair(env)
+    at = confirming()
+    assert "replaces the portfolio you saved before" in texts(at)
+    click(at, "cas_save")
+    click(confirming(), "cas_save")
+    assert len(mine(s)) == 1 and mine(s)[0].id != old and len(s.clients()) == 1
+    assert [p.label for p in s.portfolios(kind="model")] == ["Balanced"]
 
 
 def test_report_before_saving_saves_nothing_and_keeps_the_choices(env):
@@ -601,8 +517,8 @@ def test_report_before_saving_saves_nothing_and_keeps_the_choices(env):
     chosen = picker(at).options[1]
     picker(at).select_index(1).run()
     click(at, "cas_analyse")
-    heads = [s.value for s in at.subheader if s.value[:1].isdigit()]
-    assert heads[:4] == [
+    assert [s.value for s in at.subheader][:5] == [
+        "What to look at first",
         "1. Summary",
         "2. What drives the risk",
         "3. Possible outcomes",
@@ -615,33 +531,20 @@ def test_report_before_saving_saves_nothing_and_keeps_the_choices(env):
 
 
 def test_unsaved_statement_can_be_continued_from_home(env):
-    at = click(confirming(), "nav_clients")
-    assert "unsaved statement for Client A" in texts(at)
+    at = click(confirming(), "nav_home")
+    assert "a statement you haven't saved" in texts(at)
     click(at, "unsaved_continue")
     assert at.title[0].value == "Confirm the holdings"
-    click(at, "nav_clients")
+    click(at, "nav_home")
     click(at, "unsaved_discard")
     assert "intake" not in at.session_state
-
-
-def test_same_name_asks_replace_copy_or_cancel(env):
-    s = adviser_store(env)
-    c = s.add_client("Client A")
-    for choice, count in (("cancel", 1), ("copy", 2), ("replace", 2)):
-        if not s.portfolios():
-            click(confirming(c), "cas_save")
-        at = click(confirming(c), "cas_save")
-        assert "Replace it or save as a new copy?" in texts(at)
-        click(at, f"cas_save_{choice}")
-        assert len(s.portfolios()) == count
-    assert sorted(p.label for p in s.portfolios())[1].endswith("CAS (2)")
 
 
 def test_the_sample_walkthrough_saves_nothing(env, monkeypatch):
     from conifer.ingest.master import get_master
 
-    from conifer_harness.adviser import statements
-    from conifer_harness.adviser.report_view import Source
+    from conifer_harness.investor import statements
+    from conifer_harness.investor.report_view import Source
 
     monkeypatch.setattr(cas_flow, "get_master", get_master)  # the real instrument list
     monkeypatch.setattr(statements, "sample_model", lambda: Source("Sample model", MOD))
@@ -649,38 +552,37 @@ def test_the_sample_walkthrough_saves_nothing(env, monkeypatch):
     assert "Sample statement: made-up holdings" in texts(at)
     assert not has(at, "cas_save")
     click(at, "cas_analyse")
-    assert "1. Summary" in [h.value for h in at.subheader]
+    assert "What to look at first" in [h.value for h in at.subheader]
     at.session_state["keep_tab_unsaved"] = "Compare with a model"
     at.run()
     click(at, "unsaved_compare")
     assert "The model portfolio is" in texts(at)
     assert not any(env[0].rows.values())
     click(at, "sample_done")
-    assert at.title[0].value == "New client"
+    assert at.title[0].value == "Add your statement"
 
 
 # -- reports --------------------------------------------------------------------------------------
-def test_opening_a_client_runs_the_report_once(env):
-    _, c, pid, _ = saved_pair(env)
-    at = open_client(c)
-    heads = [s.value for s in at.subheader]
-    assert heads[3] == "4. Holdings" and "The model portfolio is" not in texts(at)
+def test_opening_the_portfolio_runs_the_report_once(env):
+    _, pid, _ = saved_pair(env)
+    at = logged_in()
     page = texts(at)
+    assert "What held returns back over the last 12 months" in html.unescape(page)
+    assert "aren't recommendations" in page and "The model portfolio is" not in page
     assert "Volatility is " in page and "cw-keys" in page and "cw-col-a" in page
     assert '<span class="cw-mark' not in page  # A and B markers are for comparisons
     assert len(at.get("download_button")) == 2
-    click(click(at, "nav_clients"), f"open_{c.id}")
+    click(click(at, "nav_models"), "nav_home")
     [run] = env[0].rows["runs"]  # back again: the same report, not another run
     assert run["portfolio_id"] == pid and run["compared_with"] is None
 
 
 def test_compare_shows_the_report_and_downloads_pdf(env):
-    _, c, pid, mid = saved_pair(env)
-    at = open_client(c, tab="Compare with a model")
+    _, pid, mid = saved_pair(env)
+    at = logged_in(keep_tab_mine="Compare with a model")
     assert env[0].rows["runs"] == []  # only the open tab runs anything
-    click(at, f"{c.id}_compare")
-    heads = [s.value for s in at.subheader]
-    assert heads[:5] == [
+    click(at, "mine_compare")
+    assert [s.value for s in at.subheader][:5] == [
         "1. Summary",
         "2. What drives the risk",
         "3. Possible outcomes",
@@ -690,7 +592,7 @@ def test_compare_shows_the_report_and_downloads_pdf(env):
     assert "The model portfolio is" in texts(at)  # the verdict, in the summary
     folded = [e.label for e in at.expander]
     assert "What these measures mean" in folded and "All 4 holdings" in folded
-    page, key = texts(at), f"{c.id}_cmp"
+    page, key = texts(at), "mine_cmp"
     assert "mark the figures where the model portfolio does better." in page
     assert f'href="#{key}-g-sharpe-ratio-past"' in page and f'id="{key}-g-sharpe-ratio-past"' in page
     assert f'id="{key}-g-chance-of-a-loss"' in page and "cw-mark-b" in page
@@ -702,18 +604,19 @@ def test_compare_shows_the_report_and_downloads_pdf(env):
 
 def test_every_run_uses_the_users_fixed_seed_which_is_never_shown(env):
     db, _ = env
-    emails = ("test-adviser-1@example.com", "test-adviser-2@example.com")
-    clients = {e: saved_pair(env, e)[1] for e in emails}
+    emails = ("test-investor-1@example.com", "test-investor-2@example.com")
+    for e in emails:
+        saved_pair(env, e)
     for email in (emails[0], emails[0], emails[1]):
-        at = open_client(clients[email], email)
+        at = logged_in(email)
         assert "seed" not in texts(at).lower().replace("fixed seed", "")
     seeds = [r["seed"] for r in db.rows["runs"]]
     assert seeds[0] == seeds[1] != seeds[2]
     assert db.seeds == {f"uid-{emails[0]}": seeds[0], f"uid-{emails[1]}": seeds[2]}
 
 
-def test_a_price_outage_leaves_the_client_usable(env, monkeypatch):
-    _, c, _, _ = saved_pair(env)
+def test_a_price_outage_leaves_the_page_usable(env, monkeypatch):
+    saved_pair(env)
     good = services.prices()
 
     class Down:
@@ -721,48 +624,18 @@ def test_a_price_outage_leaves_the_client_usable(env, monkeypatch):
             raise ConnectionError("secret-host")
 
     monkeypatch.setattr(services, "prices", Down)
-    at = open_client(c)
+    at = logged_in()
     assert not at.exception and "couldn't be built right now" in texts(at)
     assert "secret-host" not in texts(at) and has(at, "add_statement")
     monkeypatch.setattr(services, "prices", lambda: good)
-    click(at, f"{c.id}_report_retry")
+    click(at, "mine_report_retry")
     assert "1. Summary" in [h.value for h in at.subheader]
 
 
-def test_present_view_shows_no_nickname_and_nothing_to_edit(env):
-    s, c, pid, mid = saved_pair(env)
-    s.add_client("Birch")
-    s.rename_portfolio(mid, "Birch style")  # a careless name for a shared model
-    at = open_client(c, tab="Compare with a model")
-    click(at, f"{c.id}_compare")
-    click(at, f"present_{c.id}_cmp")
-    drawn = texts(at) + " ".join(str(x.proto) for x in at.get("plotly_chart"))
-    assert "Median" in drawn and "Possible outcomes over 12 months" in drawn
-    assert "Birch" not in drawn and "Client A" not in drawn
-    assert [b.key for b in at.button] == ["present_exit"]
-    assert not at.sidebar.button and not at.text_input and not at.get("download_button")
-    click(at, "present_exit")
-    assert at.session_state[f"keep_tab_{c.id}"] == "Compare with a model"
-    assert "The model portfolio is" in texts(at)  # back where they were
-
-
-def test_present_view_names_only_the_largest_of_many_holdings():
-    from conifer_harness.adviser import report_view
-
-    shown = []
-    names = {f"I{n}": f"Fund {n} - Direct Plan - Growth" for n in range(25)}
-    with pytest.MonkeyPatch.context() as m:
-        m.setattr(report_view.st, "html", shown.append)
-        m.setattr(report_view.st, "caption", shown.append)
-        report_view._present_holdings({i: 0.04 for i in names}, names)
-    assert shown[0].count("<b>") == 6 and "Direct Plan" not in shown[0]
-    assert shown[1] == "The other 19 holdings make up 76.0%."
-
-
 # -- models ---------------------------------------------------------------------------------------
-def draft(weights, client_id=None, name="Balanced"):
+def draft(weights, name="Balanced"):
     picks = [{"isin": i, "name": i, "weight": w} for i, w in weights.items()]
-    return {"client_id": client_id, "name": name, "picks": picks, "v": 0}
+    return {"name": name, "picks": picks, "v": 0}
 
 
 def editing(d):
@@ -773,9 +646,9 @@ def test_model_saved_when_weights_add_to_100(env):
     at = editing(draft({"INF879O01027": 60.0, "INF179K01CN1": 40.0}))
     assert "Total: 100.00%" in texts(at)
     click(at, "model_save")
-    label = f"{TODAY} \u2013 Balanced"  # a shared model: date only, no client
+    label = f"{TODAY} \u2013 Balanced"
     assert f"Model saved: {label}." in texts(at)
-    s = adviser_store(env)
+    s = my_store(env)
     [m] = s.portfolios(kind="model")
     assert (m.label, m.client_id) == (label, None)
     assert s.holdings(m.id) == pytest.approx({"INF879O01027": 0.6, "INF179K01CN1": 0.4})
@@ -786,6 +659,8 @@ def test_model_refused_when_weights_dont_add_up_or_it_has_no_name(env):
     assert "add up to 100%" in texts(at)
     at = click(editing(draft({"INF879O01027": 100.0}, name="")), "model_save")
     assert "Give the model a name" in texts(at)
+    at = click(editing(draft({"INF879O01027": 100.0}, name="ABCDE1234F")), "model_save")
+    assert "can't contain a PAN" in texts(at)
     assert env[0].rows["portfolios"] == []
 
 
@@ -799,23 +674,31 @@ def test_search_add_and_split_equally(env):
     assert "Total: 100.00%" in texts(at)
 
 
-def test_a_model_from_a_clients_holdings_belongs_to_that_client(env):
-    s, c, _, _ = saved_pair(env)
-    click(at := open_client(c, tab="Holdings"), "model_from_client")
+def test_a_model_from_my_holdings(env):
+    s, _, _ = saved_pair(env)
+    at = click(logged_in(keep_tab_mine="Holdings"), "model_from_mine")
     assert {p["isin"]: p["weight"] for p in at.session_state["draft"]["picks"]} == {
         "INF879O01027": 60.0,
         "INE040A01034": 40.0,
     }
     click(at, "model_save")
-    assert [m.client_id for m in s.portfolios(kind="model")] == [c.id, None]
-    b = s.add_client("Birch")
-    s.save("Birch \u2013 CAS", "current", CUR, b.id)
-    at = open_client(b, tab="Compare with a model")
-    assert at.selectbox(key=f"keep_{b.id}_model").options == ["Balanced"]  # not Client A's
+    assert [m.label for m in s.portfolios(kind="model")] == [f"{TODAY} \u2013 My model", "Balanced"]
+
+
+def test_same_model_name_asks_replace_copy_or_cancel(env):
+    s = my_store(env)
+    for choice, count in (("cancel", 1), ("copy", 2), ("replace", 2)):
+        if not s.portfolios():
+            click(editing(draft({"INF879O01027": 100.0})), "model_save")
+        at = click(editing(draft({"INF879O01027": 100.0})), "model_save")
+        assert "Replace it or save as a new copy?" in texts(at)
+        click(at, f"model_save_{choice}")
+        assert len(s.portfolios()) == count
+    assert sorted(p.label for p in s.portfolios())[1].endswith("Balanced (2)")
 
 
 def test_copy_open_rename_and_delete_a_model(env):
-    s, _, _, mid = saved_pair(env)
+    s, _, mid = saved_pair(env)
     at = click(click(logged_in(), "nav_models"), f"copy_{mid}")
     click(at, "model_save")
     assert len(s.portfolios(kind="model")) == 2
@@ -832,7 +715,7 @@ def test_copy_open_rename_and_delete_a_model(env):
 
 @pytest.mark.parametrize("n", [1, 3, 7, 60])
 def test_percentages_always_add_to_100(n):
-    from conifer_harness.adviser.models import split_equally, to_percent
+    from conifer_harness.investor.models import split_equally, to_percent
 
     split = split_equally([{"isin": str(i), "weight": 0} for i in range(n)])
     assert round(sum(p["weight"] for p in split), 2) == 100
@@ -840,12 +723,10 @@ def test_percentages_always_add_to_100(n):
     assert round(sum(out.values()), 2) == 100 and min(out.values()) >= 0.01
 
 
-def test_another_adviser_sees_none_of_it(env):
-    _, c, _, mid = saved_pair(env)
-    other = "test-adviser-2@example.com"
-    assert "No clients yet" in texts(logged_in(other))
-    at = open_client(c, other)
-    assert at.title[0].value == "Clients" and "Client A" not in texts(at)
+def test_another_investor_sees_none_of_it(env):
+    _, _, mid = saved_pair(env)
+    other = "test-investor-2@example.com"
+    assert has(logged_in(other), "cas_sample")
     at = logged_in(other, route={"name": "model", "id": mid})
     assert at.title[0].value == "Models" and "Balanced" not in texts(at)
 
@@ -966,7 +847,7 @@ def new_tab(monkeypatch, at) -> AppTest:
 def test_a_refresh_or_new_tab_stays_logged_in(env, monkeypatch):
     at = new_tab(monkeypatch, logged_in())
     assert not at.exception
-    assert "test-adviser-1@example.com" in " ".join(c.value for c in at.sidebar.caption)
+    assert "test-investor-1@example.com" in " ".join(c.value for c in at.sidebar.caption)
 
 
 def test_an_unknown_cookie_does_not_log_in(env, monkeypatch):
@@ -998,7 +879,7 @@ def test_logging_out_ends_every_tab_and_the_cookie(env, monkeypatch):
     second = new_tab(monkeypatch, first)
     first.sidebar.button(key="log_out").click().run()
     assert on_login(second.run()) and "logged out" in texts(second)
-    assert auth.signed_out == ["test-adviser-1@example.com"]
+    assert auth.signed_out == ["test-investor-1@example.com"]
     assert on_landing(app().run())  # the old cookie is worthless
 
 

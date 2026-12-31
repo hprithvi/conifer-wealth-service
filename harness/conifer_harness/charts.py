@@ -391,48 +391,6 @@ def fan_ui(report: Report, i: int = 0) -> go.Figure:
     return fig
 
 
-def fan_simple_ui(report: Report, i: int = 0) -> go.Figure:
-    """The fan for showing a client: the band and its median, each labelled where it ends. Panels of a
-    comparison share a y-axis range."""
-    a, c = report.portfolios[i], COLORS[i]
-    bands, x = a.fan.bands, _fan_x(a.fan)
-    fig = go.Figure()
-    for q, style in ((90, {}), (10, {"fill": "tonexty", "fillcolor": _rgba(c, 0.22)})):
-        fig.add_trace(
-            go.Scatter(x=x, y=bands[q] * 100, mode="lines", line={"width": 0}, hoverinfo="skip", **style)
-        )
-    fig.add_trace(
-        go.Scatter(x=x, y=bands[50] * 100, mode="lines", line={"width": 4, "color": c}, hoverinfo="skip")
-    )
-    lo = min(float(p.fan.bands[10].min()) for p in report.portfolios) * 100
-    hi = max(float(p.fan.bands[90].max()) for p in report.portfolios) * 100
-    pad = max(hi - lo, 1.0) * 0.08
-    fig.add_hline(y=0, line_color=MUTED, line_width=1)
-    ends = a.horizons[report.horizon_months]
-    gap = (hi - lo + 2 * pad) * 0.13  # two lines of text
-    middle = ends["Median"] * 100
-    for label, at in (
-        ("Top 10%", max(ends["Top 10%"] * 100, middle + gap)),
-        ("Median", middle),
-        ("Bottom 10%", min(ends["Bottom 10%"] * 100, middle - gap)),
-    ):
-        fig.add_annotation(
-            x=1, xref="paper", y=at, text=f"{label}<br><b>{ends[label]:+.1%}</b>", showarrow=False,
-            xanchor="left", xshift=8, align="left", font={"size": 15, "color": TEXT},
-        )  # fmt: skip
-    fig.update_layout(
-        title=_panel_title(report, i, "range of outcomes"),
-        title_font_size=20,
-        showlegend=False,
-        height=460,
-        margin={"t": 56, "b": 50, "l": 10, "r": 100},
-        font={"size": 15},
-        xaxis={"title": "Months from today", "range": [0, float(x[-1])], "showgrid": False},
-        yaxis={"range": [lo - pad, hi + pad], "ticksuffix": "%", "nticks": 6, "automargin": True},
-    )
-    return fig
-
-
 def density(finals: np.ndarray, grid: np.ndarray) -> np.ndarray:
     """Gaussian kernel density of returns (both in percent) on a grid, Silverman's bandwidth. Used
     instead of a histogram so the spread reads as one smooth shape."""

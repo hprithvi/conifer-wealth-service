@@ -1,13 +1,14 @@
 """The portfolio analysis report as a PDF, built in memory with fpdf2 and matplotlib charts.
 
 Page 1 stands on its own: what stands out, the key figures and the range of outcomes, opening with
-how volatile the portfolio is, or with the verdict when two are compared. Then what drives the risk,
-the possible outcomes and the holdings, and an appendix with every measure, the data notes and what
-the measures mean. In a comparison's tables the model's figure is highlighted wherever it does
-better. Colours and font are the app's (theme.py).
+how volatile the portfolio is, or with the verdict when two are compared. A single portfolio then
+has the pairs that move together and what held returns back. Then what drives the risk, the possible
+outcomes and the holdings, and an appendix with every measure, the data notes and what the measures
+mean. In a comparison's tables the model's figure is highlighted wherever it does better. Colours
+and font are the app's (theme.py).
 
-The PDF holds the client's nickname, never a real name or PAN, and nothing from the CAS beyond
-the holdings' weights.
+The PDF names no one but the login it was prepared for, and holds nothing from the CAS beyond the
+holdings' weights.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from datetime import UTC, date, datetime
 from conifer.engine.compare import Verdict
 from fpdf import FPDF
 
-from conifer_harness import charts, theme
+from conifer_harness import charts, issues, theme
 from conifer_harness.analysis import MAX_CORRELATION_ASSETS, PERCENTILE_ROWS, TABLE_HORIZONS, Report
 from conifer_harness.classify import asset_type, split_by_type
 from conifer_harness.findings import Finding, cut_middle, findings, short_names
@@ -43,7 +44,7 @@ from conifer_harness.measures import (
 from conifer_harness.prices import Listing
 
 TITLE = "Conifer Wealth \u2013 Portfolio Analysis Report"
-DISCLAIMER = "This is analysis, not investment advice."
+DISCLAIMER = "This is data and analysis, not investment advice."
 HOW_TO_READ_RISK = (
     "Share of risk is how much of the portfolio's ups and downs come from a holding. When it is well above "
     "the holding's weight, that holding adds more than its part of the risk."
@@ -161,11 +162,10 @@ def data_notes(report: Report, names: dict[str, str]) -> list[str]:
 
 @dataclass
 class ReportContext:
-    client: str
     titles: list[str]  # saved name of each portfolio, in report order
     names: dict[str, str]  # ISIN or price column -> holding name
     listings: dict[str, Listing]
-    prepared_by: str
+    prepared_for: str
     risk_free_text: str
 
 
@@ -264,8 +264,10 @@ def _table_header(
         align = "L" if c in text_columns else "R"
         if p is None:
             pdf.cell(w, height, "", border="B")
-            pdf.set_xy(x, y + 4 * (lines - 1))  # on the last line, next to its figures
-            pdf.cell(w, 7, _fit(pdf, h, w), align=align)
+            parts = h.split("\n")
+            for n, part in enumerate(parts, lines - len(parts)):  # ends on the last line, by its figures
+                pdf.set_xy(x, y + 4 * n)
+                pdf.cell(w, 7, _fit(pdf, part, w), align=align)
             pdf.set_xy(x + w, y)
             continue
         pdf.set_fill_color(*COL_FILL[p])
@@ -333,8 +335,7 @@ def _image(pdf: FPDF, png: bytes, width: float, x: float | None = None) -> None:
 
 # -- page 1 ---------------------------------------------------------------------------------------
 def _masthead(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
-    """A slim evergreen band, then who the report is about. The right of the band is where a firm's
-    name, logo and ARN can go; until then it says who prepared the report."""
+    """A slim evergreen band that says who the report is for, then the portfolio's name."""
     pdf.set_fill_color(*FIELD)
     pdf.rect(0, 0, pdf.w, BAND, style="F")
     pdf.set_text_color(*ON_FIELD)
@@ -345,11 +346,11 @@ def _masthead(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
     pdf.set_char_spacing(0)
     pdf.set_font(theme.FONT, "", 8.5)
     pdf.set_text_color(*ON_FIELD_SOFT)
-    pdf.cell(0, BAND, _fit(pdf, f"Prepared by {ctx.prepared_by}", pdf.epw - 118), align="R")
+    pdf.cell(0, BAND, _fit(pdf, f"Prepared for {ctx.prepared_for}", pdf.epw - 118), align="R")
     pdf.set_text_color(*TEXT)
     pdf.set_xy(pdf.l_margin, BAND + 4)
     pdf.set_font(theme.FONT, "B", 11)
-    pdf.cell(110, 6, _fit(pdf, f"Client: {ctx.client}", 110))
+    pdf.cell(110, 6, "Two portfolios compared" if report.is_comparison else "Your portfolio")
     pdf.set_font(theme.FONT, "", 8.5)
     pdf.set_text_color(*MUTED)
     pdf.cell(0, 6, f"Prices as of {report.prices_as_of}", align="R", new_x="LMARGIN", new_y="NEXT")
@@ -504,6 +505,26 @@ def _figures(pdf: FPDF, report: Report) -> None:
             pdf.set_font(theme.FONT, "B" if best == i or not report.is_comparison else "", 12)
             pdf.cell(width - 4, line, latin1(value))
     pdf.set_xy(pdf.l_margin, top + height + 1.5)
+
+
+# -- what to look at first --------------------------------------------------------------------------
+def _issues(pdf: FPDF, report: Report, ctx: ReportContext) -> None:
+    """For one portfolio: the cards shown first on screen, then every holding's return."""
+    if report.is_comparison:
+        return
+    a = report.current
+    pdf.add_page()
+    _heading(pdf, issues.TITLE)
+    _para(pdf, issues.NOTE, 8.5)
+    pdf.ln(2)
+    _findings(pdf, report, issues.issues(a, ctx.names))
+    _heading(pdf, "What each holding returned", 11)
+    header, rows = issues.returns_table(a, short_names(ctx.names, ctx.names, 60))
+    number = 24.0
+    widths = [pdf.epw - number * (len(header) - 1), *[number] * (len(header) - 1)]
+    _table(pdf, header, rows, widths, marks=False)
+    pdf.ln(1)
+    _para(pdf, issues.basis(a), 8)
 
 
 # -- the evidence ---------------------------------------------------------------------------------
@@ -713,7 +734,7 @@ def no_grid(report: Report) -> list[str]:
 
 def about(report: Report, ctx: ReportContext) -> list[str]:
     return [
-        f"Prepared by {ctx.prepared_by}.",
+        f"Prepared for {ctx.prepared_for}.",
         f"Prices as of {report.prices_as_of}. History used: {report.history_start} to {report.history_end}.",
         f"Calculated with Conifer engine {report.engine_version}.",
     ]
@@ -749,6 +770,7 @@ def build_pdf(report: Report, ctx: ReportContext, compress: bool = True) -> byte
     pdf.glossary_links = {term: pdf.add_link() for term, _ in glossary(report, ctx.risk_free_text)}
     _masthead(pdf, report, ctx)
     _summary(pdf, report, ctx)
+    _issues(pdf, report, ctx)
     _risk(pdf, report, ctx)
     _future(pdf, report)
     _holdings(pdf, report, ctx)

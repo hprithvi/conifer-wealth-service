@@ -37,7 +37,7 @@ ALLOWED_PROPERTIES = frozenset({
     "duration_seconds",
     "error_kind",  # e.g. "wrong_password"; never the message text
     "horizon_months",
-    "audience",  # landing page version: "adviser" | "distributor"
+    "audience",  # landing page version: "adviser" | "distributor" | "investor"
     "campaign",  # tag from an email link, e.g. "ria-jan"; never identifies a recipient
     "variant",  # email version, e.g. "a"
 })

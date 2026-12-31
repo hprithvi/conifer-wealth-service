@@ -118,36 +118,6 @@ def findings_html(items: list[Finding], labels: list[str]) -> str:
     return f'<div class="cw-findings">{"".join(cards)}</div>'
 
 
-def outcomes_html(title: str, rows: list[tuple[str, list[tuple[str, str]]]]) -> str:
-    """The clean view's figures on an evergreen panel, with a row for each portfolio. rows: (its name
-    as HTML, or nothing for a single one, and its figures)."""
-    body = "".join(
-        (f"<h3>{name}</h3>" if name else "")
-        + "<div>"
-        + "".join(f"<p><span>{html.escape(k)}</span><b>{html.escape(v)}</b></p>" for k, v in items)
-        + "</div>"
-        for name, items in rows
-    )
-    return f'<div class="cw-outcomes"><h2>{html.escape(title)}</h2>{body}</div>'
-
-
-def scores_html(scores: list[tuple[str, str, list[float]]], labels: list[str]) -> str:
-    """Scores out of 100 as bars: (name, what it means, a value for each portfolio)."""
-    cells = []
-    for name, meaning, values in scores:
-        bars = "".join(
-            '<div class="row">'
-            + (f"<span>{html.escape(label)}</span>" if len(values) > 1 else "")
-            + f'<i aria-hidden="true"><i class="{"b" if n else "a"}" style="width:{v:.0f}%"></i></i>'
-            + f"<b>{v:.0f}</b></div>"
-            for n, (label, v) in enumerate(zip(labels, values, strict=True))
-        )
-        cells.append(
-            f"<div><strong>{html.escape(name)}</strong>{bars}<small>{html.escape(meaning)}</small></div>"
-        )
-    return f'<div class="cw-scores">{"".join(cells)}</div>'
-
-
 def glossary_html(items: list[tuple[str, str]], key: str) -> str:
     lis = "".join(
         f'<li id="{key}-g-{anchor(term)}"><strong>{html.escape(term)}</strong>: {html.escape(text)}</li>'
