@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -20,6 +21,7 @@ from conifer_harness.interest import (
     LinkTags,
     read_tags,
 )
+from conifer_harness.supa import EMAIL
 
 SQL = (Path(__file__).parents[2] / "backend" / "conifer" / "db" / "005_interest.sql").read_text()
 SQL_006 = (Path(__file__).parents[2] / "backend" / "conifer" / "db" / "006_investors.sql").read_text()
@@ -116,3 +118,10 @@ def test_report_table():
     )
     assert tagged.split() == ["ria-jan", "a", "adviser", "40", "0", "0", "3", "7.5%"]
     assert untagged.split()[-1] == "-"  # no visits, so no rate
+
+
+def test_a_long_bad_address_is_refused_quickly():
+    start = time.perf_counter()
+    assert not EMAIL.match("!@" + "!." * 50_000)
+    assert time.perf_counter() - start < 1
+    assert EMAIL.match("first.last@mail.example.co.in") and not EMAIL.match("a@example")
