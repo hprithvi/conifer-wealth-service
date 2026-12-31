@@ -1,9 +1,7 @@
 """Pictures drawn only for the landing page: ten dominoes falling together on the first
-screen, the try-it-yourself chart, and the first page of the sample PDF."""
+screen, and the try-it-yourself chart."""
 
 from __future__ import annotations
-
-import io
 
 import numpy as np
 import plotly.graph_objects as go
@@ -71,16 +69,3 @@ def mix_chart(mine: PortfolioAnalysis, start: PortfolioAnalysis | None) -> go.Fi
         },
     )  # fmt: skip
     return fig
-
-
-def page_image(pdf: bytes, page: int = 0, scale: float = 1.7) -> bytes:
-    """One page of a PDF as a PNG."""
-    import pypdfium2
-
-    doc = pypdfium2.PdfDocument(pdf)
-    try:
-        out = io.BytesIO()
-        doc[page].render(scale=scale).to_pil().save(out, format="PNG", optimize=True)
-        return out.getvalue()
-    finally:
-        doc.close()

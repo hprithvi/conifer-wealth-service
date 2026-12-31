@@ -35,11 +35,10 @@ SECTIONS = [
 def ctx(prices, titles):
     listings = prices.names(set(ISINS))
     return ReportContext(
-        "Client A",
         titles,
         {i: x.name for i, x in listings.items()},
         listings,
-        "test-adviser-1@example.com",
+        "test-investor-1@example.com",
         RF,
     )
 
@@ -61,13 +60,13 @@ def source_of(pdf: bytes) -> str:
 @pytest.fixture
 def comparison(prices):
     r = compare_portfolios(CURRENT, MODEL, prices, 12, 2_000, seed=4242, as_of=AS_OF)
-    return r, build_pdf(r, ctx(prices, ["Client A - CAS Nov", "Balanced"]), compress=False)
+    return r, build_pdf(r, ctx(prices, ["Statement of November", "Balanced"]), compress=False)
 
 
 @pytest.fixture
 def single(prices):
     r = analyse_portfolio(CURRENT, prices, label="Portfolio", simulations=2_000, seed=4242, as_of=AS_OF)
-    return r, build_pdf(r, ctx(prices, ["Client A - CAS Nov"]), compress=False)
+    return r, build_pdf(r, ctx(prices, ["Statement of November"]), compress=False)
 
 
 def in_order(text: str, needles: list[str]) -> bool:
@@ -81,13 +80,12 @@ def test_comparison_has_every_section_in_order(comparison):
     assert latin1(TITLE) in t
     assert in_order(t, SECTIONS + ["Data notes", "What these measures mean", "About this report"])
     for needle in (
-        "Client: Client A",
         "Current: ",
         "Model: ",
         "Bad case over 12 months",
         "Share of risk",
         "Highlighted figures are where the model portfolio does better.",
-        "Prepared by test-adviser-1@example.com",
+        "Prepared for test-investor-1@example.com",
         f"Prices as of {AS_OF}",
         "Daily volatility",
         "Annual volatility",
@@ -175,7 +173,7 @@ def test_page_one_holds_the_whole_summary(comparison, single):
     for r, pdf in (comparison, single):
         first, second = pages_of(pdf)[:2]
         assert "1. Summary" in first and "Largest past fall" in first and "2. What drives" not in first
-        assert second.startswith("2. What drives the risk")
+        assert second.startswith("2. What drives the risk" if r.is_comparison else "What to look at first")
         if r.is_comparison:
             assert verdict(r)[0] in first
 
@@ -191,8 +189,8 @@ def test_page_one_still_fits_with_many_holdings_and_long_names():
     tilted = {**{i: 0.4 / 24 for i in isins[1:]}, isins[0]: 0.5, "INE999X99999": 0.1}
     r = compare_portfolios(tilted, equal, prices, simulations=500, seed=1, as_of=AS_OF)
     c = ReportContext(
-        "Client A", ["long title " * 20, "Equal"], {x.isin: x.name for x in listings},
-        {x.isin: x for x in listings}, "adviser@example.com", RF,
+        ["long title " * 20, "Equal"], {x.isin: x.name for x in listings},
+        {x.isin: x for x in listings}, "investor@example.com", RF,
     )  # fmt: skip
     pages = pages_of(build_pdf(r, c, compress=False))
     assert "Largest past fall" in pages[0] and pages[1].startswith("2. What drives the risk")
@@ -230,9 +228,10 @@ def test_page_one_of_a_single_report_fits_with_long_names():
     tilted = {**{i: 0.4 / 24 for i in isins[1:]}, isins[0]: 0.5, "INE999X99999": 0.1}
     r = analyse_portfolio(tilted, prices, simulations=500, seed=1, as_of=AS_OF)
     names = {x.isin: x for x in listings}
-    c = ReportContext("Client A", ["x"], {i: x.name for i, x in names.items()}, names, "a@example.com", RF)
+    c = ReportContext(["x"], {i: x.name for i, x in names.items()}, names, "a@example.com", RF)
     pages = pages_of(build_pdf(r, c, compress=False))
-    assert "Largest past fall" in pages[0] and pages[1].startswith("2. What drives the risk")
+    assert "Largest past fall" in pages[0] and pages[1].startswith("What to look at first")
+    assert "What drives the risk" not in pages[1]
     [outcomes] = [p for p in pages if "3. Possible outcomes" in p]
     assert "Bottom 10%" in outcomes and "Top 10%" in outcomes  # the heading stays with its table
 

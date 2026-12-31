@@ -3,13 +3,16 @@
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
 import httpx
 import pytest
 
 from conifer_harness.interest import (
+    AUDIENCES,
     CLICKED,
+    ROLES,
     SAMPLE,
     SENT,
     VIEWED,
@@ -18,9 +21,11 @@ from conifer_harness.interest import (
     LinkTags,
     read_tags,
 )
+from conifer_harness.supa import EMAIL
 
 SQL = (Path(__file__).parents[2] / "backend" / "conifer" / "db" / "005_interest.sql").read_text()
-TAGS = LinkTags("distributor", "ria-jan", "a")
+SQL_006 = (Path(__file__).parents[2] / "backend" / "conifer" / "db" / "006_investors.sql").read_text()
+TAGS = LinkTags("investor", "ria-jan", "a")
 
 
 def client(status=204, error=None):
@@ -37,13 +42,13 @@ def client(status=204, error=None):
 
 
 def test_tags_from_a_link():
-    assert read_tags({"for": "Distributor", "c": "RIA-Jan", "v": "a"}) == TAGS
-    assert read_tags({}) == LinkTags("adviser", "", "")
+    assert read_tags({"for": "Investor", "c": "RIA-Jan", "v": "a"}) == TAGS
+    assert read_tags({}) == LinkTags("investor", "", "")
 
 
 @pytest.mark.parametrize("bad", ["someone@example.com", "<b>x</b>", "two words", "-x", "a" * 33, "é"])
 def test_unexpected_tags_are_dropped(bad):
-    assert read_tags({"for": bad, "c": bad, "v": bad}) == LinkTags("adviser", "", "")
+    assert read_tags({"for": bad, "c": bad, "v": bad}) == LinkTags("investor", "", "")
 
 
 def test_an_event_carries_only_the_tags():
@@ -54,7 +59,7 @@ def test_an_event_carries_only_the_tags():
     assert path == "/rest/v1/rpc/record_landing_event" and headers["apikey"] == "sb_publishable_k"
     assert body == {
         "p_event": "page_view",
-        "p_audience": "distributor",
+        "p_audience": "investor",
         "p_campaign": "ria-jan",
         "p_variant": "a",
     }
@@ -65,21 +70,21 @@ def test_a_failed_event_is_quiet_but_a_failed_request_is_not(kw):
     c, _ = client(**kw)
     c._send(VIEWED, {"audience": "adviser", "campaign": "", "variant": ""})
     with pytest.raises(InterestError, match="couldn't be saved.*contact@coniferwealth.in"):
-        c.request_access("a@example.com", "adviser", "", TAGS)
+        c.request_access("a@example.com", "investor", "", TAGS)
 
 
 def test_request_access_sends_clean_values():
     c, calls = client()
-    c.request_access("  New.Adviser@Example.com ", "adviser", " hello ", TAGS)
+    c.request_access("  New.Adviser@Example.com ", "investor", " hello ", TAGS)
     [(path, body, _)] = calls
     assert path == "/rest/v1/rpc/request_access"
     assert body["p_email"] == "new.adviser@example.com" and body["p_note"] == "hello"
-    assert body["p_campaign"] == "ria-jan" and body["p_role"] == "adviser"
+    assert body["p_campaign"] == "ria-jan" and body["p_role"] == "investor"
 
 
 @pytest.mark.parametrize(
     "email,role,note",
-    [("nope", "adviser", ""), ("a@example.com", "boss", ""), ("a@example.com", "adviser", "x" * 501)],
+    [("nope", "investor", ""), ("a@example.com", "boss", ""), ("a@example.com", "investor", "x" * 501)],
 )
 def test_bad_requests_never_leave_the_app(email, role, note):
     c, calls = client()
@@ -91,6 +96,8 @@ def test_bad_requests_never_leave_the_app(email, role, note):
 def test_the_database_accepts_the_same_events():
     for event in (VIEWED, SAMPLE, CLICKED, SENT):
         assert f"'{event}'" in SQL
+    for word in (*AUDIENCES, *ROLES):
+        assert f"'{word}'" in SQL_006
 
 
 def test_report_table():
@@ -111,3 +118,10 @@ def test_report_table():
     )
     assert tagged.split() == ["ria-jan", "a", "adviser", "40", "0", "0", "3", "7.5%"]
     assert untagged.split()[-1] == "-"  # no visits, so no rate
+
+
+def test_a_long_bad_address_is_refused_quickly():
+    start = time.perf_counter()
+    assert not EMAIL.match("!@" + "!." * 50_000)
+    assert time.perf_counter() - start < 1
+    assert EMAIL.match("first.last@mail.example.co.in") and not EMAIL.match("a@example")

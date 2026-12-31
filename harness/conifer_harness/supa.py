@@ -15,7 +15,8 @@ from typing import Any
 import httpx
 
 TIMEOUT = httpx.Timeout(20.0)
-EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# No dots inside a domain part, so there is only one way to match and a long bad address fails fast.
+EMAIL = re.compile(r"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$")
 
 
 class AuthError(Exception):

@@ -67,13 +67,13 @@ def test_the_most_alike_pair_is_named_only_when_close(prices):
 
 def test_nothing_is_made_up_when_nothing_stands_out(prices):
     found = titles(analyse_portfolio({A: 0.5, D: 0.5}, prices, **KW))
-    assert found == ["Bad case over 12 months", "Nothing stands out among the holdings"]
+    assert found == ["Bad case over 12 months", "No holding dominates the risk"]
 
 
 def test_a_single_holding_is_all_of_the_risk(prices):
     found = titles(analyse_portfolio({B: 1.0}, prices, **KW))
     assert "All of the risk is in one holding" in found
-    assert not any("Nothing stands out" in t for t in found)
+    assert not any("No holding dominates" in t for t in found)
 
 
 def test_a_comparison_has_one_finding_of_each_kind_and_keeps_what_was_left_out(prices):

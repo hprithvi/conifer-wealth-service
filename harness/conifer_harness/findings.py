@@ -76,7 +76,7 @@ def findings(report: Report, names: dict[str, str]) -> list[Finding]:
     if not about_holdings:
         about_holdings = [
             Finding(
-                "Nothing stands out among the holdings",
+                "No holding dominates the risk",
                 [],
                 "No holding's share of risk is far above its weight, and no two holdings move closely "
                 "together.",

@@ -6,29 +6,39 @@ from collections.abc import Callable
 
 import streamlit as st
 
-from conifer_harness import theme
-from conifer_harness.adviser import state
-from conifer_harness.adviser.client_page import client_page
-from conifer_harness.adviser.clients import clients_page
-from conifer_harness.adviser.models import model_edit_page, model_page, models_page
-from conifer_harness.adviser.report_view import present_view
-from conifer_harness.adviser.state import SS, go
-from conifer_harness.adviser.statements import statement_page, unsaved_page
+from conifer_harness import learn, theme
+from conifer_harness.investor import state
+from conifer_harness.investor.home import home_page
+from conifer_harness.investor.models import model_edit_page, model_page, models_page
+from conifer_harness.investor.state import SS, go
+from conifer_harness.investor.statements import statement_page, unsaved_page
 
 PAGES = {
-    "clients": clients_page,
-    "client": client_page,
+    "home": home_page,
     "statement": statement_page,
     "unsaved": unsaved_page,
     "models": models_page,
     "model": model_page,
     "model_edit": model_edit_page,
+    "history": learn.history_page,
+    "method": learn.method_page,
 }
-SECTIONS = {"clients": ("Clients", ":material/group:"), "models": ("Models", ":material/layers:")}
+SECTIONS = {
+    "home": ("My portfolio", ":material/pie_chart:"),
+    "models": ("Models", ":material/layers:"),
+    "history": ("How assets have moved", ":material/school:"),
+    "method": ("Methods and data", ":material/menu_book:"),
+}
+
+
+def _section(route: str) -> str:
+    if route.startswith("model"):
+        return "models"
+    return route if route in SECTIONS else "home"
 
 
 def _sidebar(log_out: Callable[[str], None]) -> None:
-    here = "models" if state.route()["name"].startswith("model") else "clients"
+    here = _section(state.route()["name"])
     with st.sidebar:
         st.markdown(theme.BRAND, unsafe_allow_html=True)
         with st.container(key="nav", gap="xsmall"):
@@ -46,10 +56,10 @@ def _sidebar(log_out: Callable[[str], None]) -> None:
 
 def run(log_out: Callable[[str], None], idle_watch: Callable[[], None]) -> None:
     state.keep_widgets()
-    if SS.get("present"):  # no sidebar and nothing about any other client
-        idle_watch()
-        present_view(SS["present"])
-        return
     _sidebar(log_out)
     idle_watch()
-    PAGES[state.route()["name"]]()
+    page = state.route()["name"]
+    PAGES[page]()
+    if SS.get("scrolled_for") != page:
+        SS["scrolled_for"] = page
+        learn.scroll_to_top(page)

@@ -23,6 +23,7 @@ from conifer.engine import compare as cmp
 from conifer.engine import metrics
 from conifer.engine.diversification import score_portfolio
 from conifer.engine.quality import check_series
+from conifer.engine.returns import gap_safe_returns
 from conifer.engine.simulation import portfolio_daily_returns, simulate
 from conifer.ingest.cas import MAX_CAS_BYTES, CasParseError, _default_reader, parse_cas
 from conifer.ingest.master import InstrumentMaster, get_master
@@ -99,7 +100,7 @@ def analyze(req: AnalyzeRequest, user: CurrentUser = Depends(require_user)) -> d
         raise HTTPException(422, {"message": "data quality checks failed", "assets": unusable,
                                   "quality": quality})
 
-    returns = pd.DataFrame(series).pct_change().dropna()
+    returns = gap_safe_returns(pd.DataFrame(series)).returns
     port = portfolio_daily_returns(returns, req.weights)
     sim = simulate(port, req.horizon_months, req.simulations, seed=req.seed)
     vol = metrics.annual_volatility(port)

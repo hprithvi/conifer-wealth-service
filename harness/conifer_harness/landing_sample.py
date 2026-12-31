@@ -1,32 +1,19 @@
-"""The landing page's sample, two randomly generated portfolios compared on real prices.
-
-The page shows a saved picture of the report's first page, so loading it simulates nothing for the
-sample. The full report is built only when a visitor opens it.
-"""
+"""The landing page's sample report, on a randomly generated portfolio and real prices. It is built only
+when a visitor opens it."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from conifer_harness import landing, services
-from conifer_harness.adviser.report_view import finish
-from conifer_harness.analysis import compare_portfolios
-
-FOLDER = Path(__file__).resolve().parents[1] / "static" / "landing"
-PAGE_FILE = FOLDER / "report-page.png"
+from conifer_harness.analysis import analyse_portfolio
+from conifer_harness.investor.report_view import finish
 
 
 def build_report() -> dict:
     """The full sample report, with its PDF. Reads prices and takes a few seconds."""
-    current, model = landing.sample_portfolios()
-    report = compare_portfolios(
-        current,
-        model,
+    report = analyse_portfolio(
+        landing.sample_portfolio(),
         services.prices(),
         seed=landing.SAMPLE_SEED,
         risk_free=services.risk_free().rate,
-        labels=landing.SAMPLE_LABELS,
     )
-    return finish(
-        report, list(landing.SAMPLE_TITLES), landing.SAMPLE_CLIENT, prepared_by="Conifer Wealth (sample)"
-    )
+    return finish(report, [landing.SAMPLE_TITLE], prepared_for="visitors (sample)")

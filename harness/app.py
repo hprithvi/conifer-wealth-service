@@ -1,8 +1,9 @@
 """Conifer test harness (Streamlit). Run from the repo root:  streamlit run harness/app.py
 
-Visitors see a public landing page, in a version for advisers or distributors, where they can
-request access (conifer_harness/interest.py counts visits by campaign). Invited advisers log in with
-an emailed code and work from their client list; those pages are in conifer_harness/adviser/.
+Visitors see a public landing page for investors who choose their own investments, where they can
+request access (conifer_harness/interest.py counts visits by campaign), and two pages to read. Invited
+investors log in with an emailed code and see their one portfolio; those pages are in
+conifer_harness/investor/.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import logging
 import math
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import streamlit as st
@@ -30,9 +32,17 @@ except ModuleNotFoundError:
 
 from datetime import date  # noqa: E402
 
-from conifer_harness import idle, landing, landing_sample, logins, playground, services, theme  # noqa: E402
-from conifer_harness.adviser import shell  # noqa: E402
-from conifer_harness.adviser.report_view import show_report  # noqa: E402
+from conifer_harness import (  # noqa: E402
+    idle,
+    landing,
+    landing_sample,
+    learn,
+    logins,
+    playground,
+    services,
+    tables,
+    theme,
+)
 from conifer_harness.analysis import (  # noqa: E402
     DEFAULT_HORIZON,
     PortfolioAnalysis,
@@ -48,6 +58,8 @@ from conifer_harness.interest import (  # noqa: E402
     LinkTags,
     read_tags,
 )
+from conifer_harness.investor import shell  # noqa: E402
+from conifer_harness.investor.report_view import show_report  # noqa: E402
 from conifer_harness.landing_charts import hero_art, mix_chart  # noqa: E402
 from conifer_harness.report import DISCLAIMER  # noqa: E402
 from conifer_harness.supa import EMAIL, AuthError  # noqa: E402
@@ -142,7 +154,7 @@ def login_box() -> None:
                 type="secondary" if code_email else "primary",
                 key="send_code",
             )
-            # For a code from an earlier email, or a test adviser's from scripts/test_login_code.py.
+            # For a code from an earlier email, or a test user's from scripts/test_login_code.py.
             have_code = not code_email and st.form_submit_button(
                 "I already have a code", type="tertiary", key="have_code"
             )
@@ -216,6 +228,29 @@ def login_page() -> None:
             login_box()
 
 
+def reading_page(show: Callable[[], None]) -> None:
+    """A page to read without logging in."""
+    with st.container(key="reading"):
+        with st.container(
+            key="reading_masthead",
+            horizontal=True,
+            horizontal_alignment="distribute",
+            vertical_alignment="center",
+        ):
+            st.markdown(theme.BRAND, unsafe_allow_html=True, width="content")
+            st.button(
+                "Back to the home page", key="back", type="tertiary", on_click=show_view, args=("home",)
+            )
+        show()
+    learn.scroll_to_top(str(SS["view"]))
+
+
+def reading_links(where: str) -> None:
+    with st.container(horizontal=True, key=f"reading_links_{where}"):
+        for view, label in (("history", "How assets have moved"), ("method", "Methods and data")):
+            st.button(label, key=f"open_{view}_{where}", on_click=show_view, args=(view,))
+
+
 def count(event: str, tags: LinkTags) -> None:
     """Record a landing-page event, at most once per visit. Never gets in the visitor's way."""
     done = SS.setdefault("counted", [])
@@ -236,7 +271,7 @@ def request_form(tags: LinkTags, where: str) -> None:
     with box.container():
         st.write(landing.REQUEST_INTRO)
         with st.form(f"request_form_{where}", border=False):
-            email = st.text_input("Work email", key=f"request_email_{where}", placeholder="you@example.com")
+            email = st.text_input("Email", key=f"request_email_{where}", placeholder="you@example.com")
             role = st.selectbox(
                 "What describes you best?",
                 list(ROLES),
@@ -274,7 +309,7 @@ def sample_dialog() -> None:
         st.warning("The sample report couldn't be built right now; prices couldn't be read.")
         return
     st.caption(
-        f"{landing.SAMPLE_NOTE} Each has three mutual funds, an ETF and a stock, analysed on real prices "
+        f"{landing.SAMPLE_NOTE} It has three mutual funds, an ETF and a stock, analysed on real prices "
         "with the same code as your own reports."
     )
     show_report(data, key="sample")
@@ -430,10 +465,11 @@ def landing_page() -> None:
             with pitch:
                 st.markdown(theme.paragraph(landing.HEADLINE, "cw-hero", "h1"), unsafe_allow_html=True)
                 st.markdown(
-                    theme.paragraph(landing.QUESTIONS[tags.audience], "cw-question", "h2"),
+                    theme.paragraph(landing.QUESTION, "cw-question", "h2"),
                     unsafe_allow_html=True,
                 )
                 st.markdown(theme.paragraph(landing.HERO_SUPPORT, "cw-lede"), unsafe_allow_html=True)
+                st.markdown(theme.paragraph(landing.NOT_ADVICE, "cw-plain"), unsafe_allow_html=True)
                 with st.container(horizontal=True, vertical_alignment="center", key="hero_buttons"):
                     if st.button(landing.REQUEST_TITLE, key="request_hero", type="primary"):
                         count(CLICKED, tags)
@@ -451,18 +487,18 @@ def landing_page() -> None:
             panel = st.empty()
             if not SS.get("mix_shown"):  # later reruns keep the panel on screen until it is redrawn
                 panel.html(theme.panel_skeleton(landing.MIX_LOADING, len(landing.MIX_START)))
-        with st.container(key="sec_pdf"):
-            page, words = st.columns([6, 5], gap="large", vertical_alignment="center")
-            with page.container(key="pdf_page"):
-                st.image(str(landing_sample.PAGE_FILE), use_container_width=True)
-                st.caption(landing.REPORT_CAPTION)
+        with st.container(key="sec_insights"):
+            example, words = st.columns([6, 5], gap="large", vertical_alignment="center")
+            with example.container(key="example"):
+                st.markdown(tables.findings_html(landing.EXAMPLE, []), unsafe_allow_html=True)
+                st.caption(landing.EXAMPLE_CAPTION)
             with words:
                 st.header(landing.INSIGHTS_TITLE, anchor=False)
                 for title, text in landing.INSIGHTS:
                     st.markdown(f"#### {title}")
                     st.markdown(theme.paragraph(text, "cw-read"), unsafe_allow_html=True)
                 st.markdown(theme.paragraph(landing.INSIGHTS_CLOSE, "cw-read"), unsafe_allow_html=True)
-                if st.button("Open the full sample report", key="sample_pdf"):
+                if st.button("Open the full sample report", key="sample_insights"):
                     count(SAMPLE, tags)
                     sample_dialog()
         with st.container(key="sec_steps"):
@@ -471,10 +507,14 @@ def landing_page() -> None:
                 zip(st.columns(3, gap="large"), landing.STEPS, strict=True), 1
             ):
                 col.markdown(theme.step(n, title, text), unsafe_allow_html=True)
+        with st.container(key="sec_role"):
+            st.header(landing.ROLE_TITLE, anchor=False)
+            st.markdown(theme.paragraph(landing.ROLE_LEAD, "cw-names"), unsafe_allow_html=True)
+            st.markdown(theme.paragraph(landing.ROLE_TEXT, "cw-read"), unsafe_allow_html=True)
+            st.markdown(theme.paragraph(landing.ROLE_LEARN, "cw-read"), unsafe_allow_html=True)
+            reading_links("role")
         with st.container(key="sec_privacy"):
             st.header(landing.PRIVACY_TITLE, anchor=False)
-            lead = f"{landing.PRIVACY_LEADS[tags.audience]}\n{landing.PRIVACY_CONTROL}"
-            st.markdown(theme.paragraph(lead, "cw-names cw-lines"), unsafe_allow_html=True)
             st.markdown(theme.paragraph(landing.PRIVACY_TEXT, "cw-read"), unsafe_allow_html=True)
             privacy_details()
         with st.container(key="sec_team"):
@@ -505,6 +545,10 @@ def landing_page() -> None:
 if not keep_session_alive():
     if SS.get("view") == "login":
         login_page()
+    elif SS.get("view") == "history":
+        reading_page(learn.history_page)
+    elif SS.get("view") == "method":
+        reading_page(learn.method_page)
     else:
         landing_page()
 else:

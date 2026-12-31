@@ -61,9 +61,6 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
   content: "Conifer"; align-self: center; margin-left: 0.6rem; white-space: nowrap;
   font-weight: 700; font-size: 1.45rem; line-height: 1; letter-spacing: -0.03em; color: {GREEN_DARK};
 }}
-.stApp:has(.st-key-present) [data-testid="stHeader"] :has(> [data-testid="stExpandSidebarButton"])::after {{
-  content: none;
-}}
 .st-key-login_cookie {{ display: none; }}  /* only a script: conifer_harness/logins.py */
 /* the filled button marks the current section */
 .st-key-nav button {{ padding: 0.5rem 0.8rem; border-radius: 10px; }}
@@ -89,27 +86,6 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 [data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-account) {{ margin-top: auto; }}
 .st-key-account {{ border-top: 1px solid rgba(213, 229, 219, 0.3); padding-top: 1rem; }}
 
-/* clients: the list, with each nickname above its age, beside a preview of the chosen one */
-.st-key-client_list {{ max-height: 65vh; overflow-y: auto; flex-wrap: nowrap; padding: 4px; }}
-.st-key-client_list button {{ padding: 0.55rem 0.9rem; border-radius: 10px; }}
-.st-key-client_list button, .st-key-client_list button div {{
-  justify-content: flex-start; text-align: left;
-}}
-.st-key-client_list button p {{ font-size: 0.88rem; line-height: 1.35; color: {MUTED}; }}
-.st-key-client_list button strong {{ display: block; font-size: 1.05rem; font-weight: 600; color: {TEXT}; }}
-.st-key-client_list button[kind="tertiary"]:hover {{ background: {PANEL}; }}
-.st-key-client_list button[kind="primary"], .st-key-client_list button[kind="primary"]:hover {{
-  background: #DDEBE2; border-color: #DDEBE2;
-}}
-.st-key-preview {{ padding: 1.5rem; }}
-.st-key-preview h2 {{ padding-top: 0; font-size: 1.9rem; }}
-.st-key-preview h3 {{ font-size: 1.2rem; padding-bottom: 0; }}
-.st-key-earlier button p {{ color: {GREEN_DARK}; text-decoration: underline; text-underline-offset: 3px; }}
-/* narrower windows: the preview goes below a shorter list */
-@media (max-width: 1000px) {{
-  [data-testid="stColumn"]:has(.st-key-client_list, .st-key-preview) {{ min-width: 100%; }}
-  .st-key-client_list {{ max-height: 40vh; }}
-}}
 .cw-bars {{ display: grid; gap: 0.7rem; }}
 .cw-bars > div {{
   display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 3.6rem;
@@ -119,50 +95,6 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .cw-bars i > i {{ background: {GREEN}; }}
 .cw-bars b {{ text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }}
 
-/* the clean view for showing a client: larger type, no sidebar */
-.stApp:has(.st-key-present) :is([data-testid="stSidebar"], [data-testid="stExpandSidebarButton"]) {{
-  display: none;
-}}
-.st-key-present {{ max-width: 1280px; margin: 0 auto; }}
-.st-key-present [data-testid="stMarkdownContainer"] {{ font-size: 1.15rem; }}
-.stApp:has(.st-key-present) [data-testid="stMainBlockContainer"] {{ padding-top: 2rem; }}
-.st-key-present h1 {{ font-size: clamp(1.8rem, 3.2vw, 2.6rem); }}
-.st-key-present h3 {{ font-size: 1.25rem; padding-bottom: 0.7rem; }}
-.cw-outcomes {{
-  background: {FIELD}; color: {ON_FIELD}; border-radius: 20px; padding: clamp(1.2rem, 3vw, 2.2rem);
-  margin-bottom: 1rem;
-}}
-.cw-outcomes :is(h2, h3) {{
-  color: {ON_FIELD_SOFT}; font-weight: 400; letter-spacing: 0; padding: 0 !important;
-}}
-.cw-outcomes h2 {{ font-size: 1.15rem; }}
-.st-key-present .cw-outcomes h3 {{
-  color: {ON_FIELD}; font-weight: 600; margin-top: 1.2rem; padding-top: 1rem !important;
-  border-top: 1px solid rgba(213, 229, 219, 0.3);
-}}
-.cw-outcomes .cw-mark-a {{ background: {LIME}; }}
-.cw-outcomes .cw-mark-b {{ background: #9DB8F2; }}
-.cw-outcomes > div {{
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(45%, 200px), 1fr));
-  gap: 1rem 1.5rem; margin-top: 0.9rem;
-}}
-.cw-outcomes p {{ margin: 0; }}
-.cw-outcomes span {{ font-size: 1rem; color: {ON_FIELD_SOFT}; }}
-.cw-outcomes p b {{
-  display: block; font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.1; letter-spacing: -0.04em;
-}}
-.cw-outcomes p:first-child b {{ color: {LIME}; }}
-.st-key-present_holds_1 .cw-bars i > i {{ background: {BLUE}; }}
-.cw-scores {{
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1.2rem 2.5rem;
-  margin-bottom: 1rem;
-}}
-.cw-scores small {{ display: block; color: {MUTED}; font-size: 0.95rem; line-height: 1.4; }}
-.cw-scores .row {{ display: flex; align-items: center; gap: 0.9rem; margin: 0.3rem 0; }}
-.cw-scores .row span {{ width: 4.5rem; font-size: 0.95rem; }}
-.cw-scores .row b {{ width: 2rem; text-align: right; font-variant-numeric: tabular-nums; }}
-.cw-scores i {{ display: block; flex: 1; height: 10px; border-radius: 5px; background: {RULE}; }}
-.cw-scores i > i {{ background: {GREEN}; }}
 .cw-scores i > i.b {{ background: {BLUE}; }}
 
 /* login: the whole window in evergreen with conifers along its foot, and the form on a white card */
@@ -173,9 +105,9 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 [data-testid="stMainBlockContainer"]:has(.st-key-login) {{ padding-top: 0; }}
 .st-key-login {{ max-width: 1160px; margin: -1rem auto 0; padding-top: {TOP_BAR}; }}
 .st-key-login_masthead .cw-brand {{ color: {ON_FIELD}; margin-bottom: 1rem; }}
-.st-key-back button, .st-key-back button p {{ color: {ON_FIELD}; }}
-.st-key-back button:hover p {{ color: {LIME}; }}
-.st-key-back button:focus-visible {{ outline: 3px solid {LIME}; outline-offset: 3px; }}
+.st-key-login_masthead button, .st-key-login_masthead button p {{ color: {ON_FIELD}; }}
+.st-key-login_masthead button:hover p {{ color: {LIME}; }}
+.st-key-login_masthead button:focus-visible {{ outline: 3px solid {LIME}; outline-offset: 3px; }}
 .st-key-login_card {{
   width: 100%; max-width: 420px; margin: clamp(1.5rem, 10vh, 6rem) auto 2rem; padding: 2rem;
   background: #FFFFFF; border-radius: 24px;
@@ -211,7 +143,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
   font-size: clamp(1.6rem, 2.3vw, 2.05rem) !important; color: {LIME} !important;
   padding-top: clamp(0.8rem, 2.6vh, 1.5rem) !important;
 }}
-.st-key-masthead .cw-brand {{ margin-bottom: 1rem; }}
+.st-key-masthead .cw-brand, .st-key-reading_masthead .cw-brand {{ margin-bottom: 1rem; }}
 .cw-lede {{ font-size: 1.15rem !important; line-height: 1.45; color: {ON_FIELD_SOFT}; padding-top: 0.7rem;
   text-wrap: balance;
 }}
@@ -242,10 +174,16 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .cw-holds {{ right: 1.5%; bottom: 83%; color: {LIME}; }}
 .cw-falls {{ left: 0; top: 92%; color: {CORAL}; }}
 
+.cw-plain {{ font-size: 1.02rem; font-weight: 600; color: {LIME}; }}
+
+/* pages to read without logging in */
+.st-key-reading {{ max-width: 1040px; margin: 0 auto; }}
+[data-testid="stMainBlockContainer"]:has(.st-key-reading) {{ padding-top: {TOP_BAR}; }}
+
 /* white sections, with two on a pale tint that runs to the window's edges */
 [class*="st-key-sec_"] {{ padding: 5rem 0; }}
-.st-key-sec_steps, .st-key-sec_team {{ position: relative; isolation: isolate; }}
-.st-key-sec_steps::before, .st-key-sec_team::before {{
+.st-key-sec_steps, .st-key-sec_privacy {{ position: relative; isolation: isolate; }}
+.st-key-sec_steps::before, .st-key-sec_privacy::before {{
   content: ""; position: absolute; z-index: -2; top: 0; bottom: 0; left: 50%; width: 100vw;
   transform: translateX(-50%); background: {PANEL};
 }}
@@ -281,10 +219,8 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .cw-figs span {{ display: block; font-size: 0.88rem; color: {MUTED}; }}
 .cw-figs b {{ font-size: 2rem; line-height: 1.1; letter-spacing: -0.04em; }}
 .cw-figs em {{ display: block; font-size: 0.88rem; font-style: normal; color: {MUTED}; }}
-.st-key-pdf_page img {{ border-radius: 6px; box-shadow: 0 12px 40px rgba(12, 59, 44, 0.18); }}
-.st-key-pdf_page {{ background: {PANEL}; border-radius: 24px; padding: clamp(1rem, 4vw, 3rem); }}
+.st-key-example {{ background: {PANEL}; border-radius: 24px; padding: clamp(1rem, 4vw, 3rem); }}
 .cw-names {{ font-size: 1.6rem !important; font-weight: 600; letter-spacing: -0.03em; color: {GREEN}; }}
-.cw-lines {{ white-space: pre-line; line-height: 1.25 !important; }}  /* keeps the text's own line breaks */
 .st-key-sec_steps h3 {{ padding: 0.6rem 0 0.4rem; }}
 .cw-step b.n {{ display: block; margin-top: 1rem; font-size: 3.4rem; line-height: 1;
   letter-spacing: -0.05em; color: {GREEN};
@@ -333,6 +269,7 @@ button[kind^="primary"]:where(:not(:disabled)):hover {{
 .cw-table th, .cw-table td {{
   padding: 7px 12px; border-bottom: 1px solid {RULE}; text-align: left; white-space: nowrap;
 }}
+.cw-table td small {{ display: block; white-space: normal; min-width: 11rem; }}
 .cw-table .cw-num {{ text-align: right; font-variant-numeric: tabular-nums; }}
 .cw-table th {{ color: {MUTED}; font-weight: 600; }}
 .cw-table td {{ color: {TEXT}; }}

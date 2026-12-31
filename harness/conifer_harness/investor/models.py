@@ -1,4 +1,4 @@
-"""The model library, and building a model: blank, from a client's holdings or from another model."""
+"""Models: mixes to compare with what you hold. Built blank, from your holdings or from another model."""
 
 from __future__ import annotations
 
@@ -8,13 +8,12 @@ import pandas as pd
 import streamlit as st
 
 from conifer_harness import services
-from conifer_harness.adviser import state
-from conifer_harness.adviser.report_view import Source, report_panel
-from conifer_harness.adviser.state import SS, go, md, store
-from conifer_harness.adviser.statements import KIND_LABELS
-from conifer_harness.store import StoreError, prefixed_label, short_label
+from conifer_harness.investor import state
+from conifer_harness.investor.report_view import Source, report_panel
+from conifer_harness.investor.state import SS, go, md, store
+from conifer_harness.store import Portfolio, StoreError, check_label, prefixed_label
 
-SHARED = "Shared (any client)"
+KIND_LABELS = {"etf": "ETF", "mutual_fund": "Mutual fund", "stock": "Stock"}
 
 
 def to_percent(weights: dict[str, float]) -> dict[str, float]:
@@ -30,20 +29,23 @@ def split_equally(picks: list[dict]) -> list[dict]:
     return [{**p, "weight": shares[p["isin"]]} for p in picks]
 
 
+def model_source(model_id: str) -> Source:
+    [label] = [p.label for p in state.my_models() if p.id == model_id]
+    return Source(label, state.weights(model_id), model_id)
+
+
 # -- starting a model -------------------------------------------------------------------------------
 def start_blank() -> None:
     go("model_edit")
-    SS["draft"] = {"client_id": None, "name": "", "picks": [], "v": 0}
+    SS["draft"] = {"name": "", "picks": [], "v": 0}
 
 
-def start_from(source: Source, client_id: str | None, name: str) -> None:
-    """Button callback: a new model with this portfolio's holdings and weights. One made from a
-    client's holdings stays with that client unless the adviser picks Shared."""
+def start_from(source: Source, name: str) -> None:
+    """Button callback: a new model with this portfolio's holdings and weights."""
     listings = services.prices().names(source.weights)
     shares = to_percent(source.weights)
     go("model_edit")
     SS["draft"] = {
-        "client_id": client_id,
         "name": name,
         "picks": [
             {"isin": i, "name": listings[i].name if i in listings else i, "weight": w}
@@ -53,8 +55,8 @@ def start_from(source: Source, client_id: str | None, name: str) -> None:
     }
 
 
-def copy_model(model_id: str, client_id: str | None) -> None:
-    start_from(Source("", state.weights(model_id), model_id), client_id, "Copy of a model")
+def copy_model(model_id: str) -> None:
+    start_from(Source("", state.weights(model_id), model_id), "Copy of a model")
 
 
 def discard() -> None:
@@ -66,46 +68,66 @@ def discard() -> None:
 def models_page() -> None:
     st.title("Models")
     state.show_flash()
-    st.caption("Portfolios to compare your clients' holdings with. Shared models work for every client.")
-    saved = [p for p in store().portfolios_with_sizes() if p.kind == "model"]
-    nicknames = {c.id: c.nickname for c in store().clients()}
+    st.caption("Mixes you put together yourself, to compare with what you hold. Conifer doesn't suggest any.")
+    saved = state.my_models()
     row = st.container(horizontal=True)
     row.button("New model", type="primary", key="new_model", on_click=start_blank)
     draft = SS.get("draft")
     if draft and draft["picks"]:
         row.button("Continue the unsaved model", key="continue_model", on_click=go, args=("model_edit",))
     if not saved:
-        st.info("No models yet. Start blank, or open a client and build one from their holdings.")
+        st.info("No models yet. Start blank, or build one from the Holdings tab of your portfolio.")
     for p in saved:
-        owner = nicknames.get(p.client_id)
         with st.container(border=True, key=f"row_{p.id}"):
             line = st.container(horizontal=True, vertical_alignment="center",
                                 horizontal_alignment="distribute")  # fmt: skip
             with line.container(width="content", gap=None):
-                st.markdown(f"**{md(short_label(p.label, owner))}**")
-                size = f" \u00b7 {state.count(p.size, 'holding')}" if p.size is not None else ""
-                st.caption((f"For {md(owner)}" if owner else "Shared") + size)
+                st.markdown(f"**{md(p.label)}**")
+                st.caption(state.count(p.size or 0, "holding"))
             with line.container(horizontal=True, width="content"):
                 st.button("Open", key=f"open_{p.id}", on_click=go, args=("model",), kwargs={"id": p.id})
-                st.button("Copy", key=f"copy_{p.id}", on_click=copy_model, args=(p.id, p.client_id))
+                st.button("Copy", key=f"copy_{p.id}", on_click=copy_model, args=(p.id,))
 
 
 def model_page() -> None:
-    from conifer_harness.adviser.client_page import manage_portfolio
-
-    p = next((m for m in store().portfolios(kind="model") if m.id == state.route().get("id")), None)
+    p = next((m for m in state.my_models() if m.id == state.route().get("id")), None)
     if p is None:
         go("models")
         st.rerun()
-    owner = next((c.nickname for c in store().clients() if c.id == p.client_id), None)
     st.button("All models", key="back_to_models", icon=":material/arrow_back:", type="tertiary",
               on_click=go, args=("models",))  # fmt: skip
-    st.title(md(short_label(p.label, owner)))
+    st.title(md(p.label))
     state.show_flash()
-    st.caption(f"Model for {md(owner)}" if owner else "Shared model")
-    st.button("Copy to a new model", key="copy_this", on_click=copy_model, args=(p.id, p.client_id))
-    manage_portfolio(p, owner)
-    report_panel(Source(p.label, state.weights(p.id), p.id), owner or "Any client (shared model)", p.id)
+    st.button("Copy to a new model", key="copy_this", on_click=copy_model, args=(p.id,))
+    _manage(p)
+    report_panel(Source(p.label, state.weights(p.id), p.id), p.id)
+
+
+def _manage(p: Portfolio) -> None:
+    with st.expander("Rename or delete this model"):
+        text = st.text_input("Name", value=p.label, max_chars=80, key=f"name_{p.id}")
+        row = st.container(horizontal=True)
+        rename = row.button("Save name", key=f"rename_{p.id}")
+        row.button("Delete model", key=f"delete_{p.id}", on_click=state.ask, args=("model", p.id))
+    if rename:
+        try:
+            label = store().rename_portfolio(p.id, text)
+        except StoreError as exc:
+            st.error(str(exc))
+        else:
+            state.names_changed()
+            state.flash(f"Renamed to {md(label)}.")
+            st.rerun()
+    if state.confirm_delete(
+        "model",
+        p.id,
+        f"**Delete {md(p.label)}?** The record of its runs goes too. It can't be undone.",
+        "Delete model",
+    ):
+        store().delete_portfolio(p.id)
+        state.flash(f"Deleted {md(p.label)}.")
+        go("models")
+        st.rerun()
 
 
 # -- editor -----------------------------------------------------------------------------------------
@@ -165,19 +187,9 @@ def model_edit_page() -> None:
     st.button("All models", key="back_to_models", icon=":material/arrow_back:", type="tertiary",
               on_click=go, args=("models",))  # fmt: skip
     st.title("Build a model")
-    nicknames = {c.id: c.nickname for c in store().clients()}
-    choices = [None, *nicknames]
-    who = draft["client_id"] if draft["client_id"] in nicknames else None
-    client_id = st.selectbox(
-        "For",
-        choices,
-        index=choices.index(who),
-        format_func=lambda c: SHARED if c is None else nicknames[c],
-        key=f"model_client_{v}",
-    )
-    draft["live"] = {"client_id": client_id, "name": draft["name"], "picks": draft["picks"]}
+    draft["live"] = {"name": draft["name"], "picks": draft["picks"]}
     if not draft["picks"]:
-        _start_choices(nicknames)
+        _start_choices()
     _search({p["isin"] for p in draft["picks"]})
     if not draft["picks"]:
         st.info("Search above and add holdings.")
@@ -206,7 +218,7 @@ def model_edit_page() -> None:
                disabled=all(p["weight"] > 0 for p in picks))  # fmt: skip
     name = st.text_input("Model name", value=draft["name"], max_chars=60, key=f"model_label_{v}")
     draft["live"]["name"] = name
-    label = prefixed_label(name, nicknames.get(client_id), date.today())
+    label = prefixed_label(name, None, date.today())
     st.caption(f"Will be saved as: **{md(label)}**")
     row = st.container(horizontal=True)
     save = row.button("Save model", type="primary", key="model_save")
@@ -218,8 +230,9 @@ def model_edit_page() -> None:
                 raise StoreError("Give the model a name.")
             if not right or any(p["weight"] <= 0 for p in picks):
                 raise StoreError("Weights must all be above 0% and add up to 100%.")
+            check_label(label)
             weights = {p["isin"]: p["weight"] for p in picks}
-            saved = state.save_checked("model_save", label, "model", weights, client_id)
+            saved = state.save_model("model_save", label, weights)
         saved = saved or state.duplicate_prompt("model_save")
     except StoreError as exc:
         st.error(str(exc))
@@ -231,18 +244,13 @@ def model_edit_page() -> None:
         st.rerun()
 
 
-def _start_choices(nicknames: dict[str, str]) -> None:
-    """Begin from something that exists: a client's latest holdings, or another model."""
-    options: dict[str, tuple[str, str | None, str]] = {}
-    seen = set()
-    for p in store().portfolios():  # newest first
-        owner = nicknames.get(p.client_id)
-        if p.kind == "model":
-            tag = f"Model: {short_label(p.label, owner)}" + (f" ({owner})" if owner else "")
-            options[p.id] = (tag, p.client_id, "Copy of a model")
-        elif p.client_id not in seen:
-            seen.add(p.client_id)
-            options[p.id] = (f"{owner}'s latest holdings", p.client_id, "Model")
+def _start_choices() -> None:
+    """Begin from something that exists: your portfolio, or another model."""
+    options: dict[str, tuple[str, str]] = {}
+    mine = state.my_portfolio()
+    if mine:
+        options[mine.id] = ("My portfolio", "My model")
+    options.update({p.id: (f"Model: {p.label}", "Copy of a model") for p in state.my_models()})
     if not options:
         return
     pick = st.selectbox(
@@ -252,6 +260,5 @@ def _start_choices(nicknames: dict[str, str]) -> None:
         key="model_start",
     )
     if pick:
-        _, client_id, name = options[pick]
-        start_from(Source("", state.weights(pick), pick), client_id, name)
+        start_from(Source("", state.weights(pick), pick), options[pick][1])
         st.rerun()

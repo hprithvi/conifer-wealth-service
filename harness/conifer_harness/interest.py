@@ -21,8 +21,12 @@ from conifer_harness.supa import EMAIL, _key_headers
 
 log = logging.getLogger(__name__)
 
-AUDIENCES = ("adviser", "distributor")
-ROLES = {"adviser": "Investment adviser", "distributor": "Mutual fund distributor", "other": "Something else"}
+AUDIENCES = ("investor",)
+ROLES = {
+    "investor": "I choose my own investments",
+    "assisted": "I invest through an adviser or distributor",
+    "other": "Something else",
+}
 VIEWED, SAMPLE, CLICKED, SENT = (
     "page_view",
     "sample_report_viewed",
@@ -39,7 +43,7 @@ class InterestError(Exception):
 
 @dataclass(frozen=True)
 class LinkTags:
-    """Where a visit came from, read from a link like ?for=adviser&c=ria-jan&v=a"""
+    """Where a visit came from, read from a link like ?c=reddit-jan&v=a"""
 
     audience: str = AUDIENCES[0]
     campaign: str = ""

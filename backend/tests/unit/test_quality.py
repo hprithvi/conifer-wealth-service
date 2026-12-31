@@ -60,8 +60,12 @@ def test_extreme_move_warns():
 
 def test_date_gap_warns():
     s = make_prices(10)
+    before, after = s.index[299], s.index[315]
     s = s.drop(s.index[300:315])
-    assert ("date_gap", Severity.WARN) in checks(check_series("X", s))
+    issues = check_series("X", s)
+    assert ("date_gap", Severity.WARN) in checks(issues)
+    note = next(i.detail for i in issues.issues if i.check == "date_gap")
+    assert f"{before:%Y-%m-%d} to {after:%Y-%m-%d}" in note
 
 
 def test_stale_prices_warn():

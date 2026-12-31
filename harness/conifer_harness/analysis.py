@@ -17,6 +17,7 @@ from conifer.engine import compare as cmp
 from conifer.engine import metrics
 from conifer.engine.diversification import score_portfolio
 from conifer.engine.quality import check_series
+from conifer.engine.returns import gap_safe_returns
 from conifer.engine.simulation import new_seed, portfolio_daily_returns, simulate_detail
 
 from conifer_harness.prices import HISTORY_YEARS, PriceSource
@@ -57,6 +58,20 @@ class Pair:
 
 
 @dataclass
+class PastPeriod:
+    """What each holding returned between two dates, and what that did to the portfolio.
+
+    The portfolio is today's weights bought at the start and left alone, so its return is exactly the
+    weighted sum of the holdings' returns."""
+
+    label: str
+    start: str
+    end: str
+    returns: dict[str, float]  # by ISIN, for the holdings analysed
+    portfolio: float
+
+
+@dataclass
 class Fan:
     """Simulated paths at the main horizon, for the fan chart and the histogram."""
 
@@ -88,7 +103,13 @@ class PortfolioAnalysis:
     # By ISIN, for the holdings analysed: weight after scaling up to 100%, and share of the volatility.
     analysed: dict[str, float] = field(default_factory=dict)
     risk_share: dict[str, float] = field(default_factory=dict)
-    most_alike: Pair | None = None  # None with a single holding
+    pairs: list[Pair] = field(default_factory=list)  # every two holdings, the most alike first
+    past: list[PastPeriod] = field(default_factory=list)
+
+    @property
+    def most_alike(self) -> Pair | None:
+        """None with a single holding."""
+        return self.pairs[0] if self.pairs else None
 
     @property
     def diversification_overall(self) -> float:
@@ -118,6 +139,7 @@ class Report:
     sentence: str | None = None
     worse_on: list[str] = field(default_factory=list)
     better_on: list[str] = field(default_factory=list)
+    gap_days_left_out: int = 0  # history rows dropped because a move spanned a price gap
 
     @property
     def is_comparison(self) -> bool:
@@ -200,15 +222,35 @@ def _horizon_row(finals: np.ndarray) -> dict[str, float]:
     }
 
 
-def _most_alike(returns: pd.DataFrame) -> Pair | None:
-    """The two holdings with the highest correlation, however many there are."""
+def _pairs(returns: pd.DataFrame) -> list[Pair]:
+    """Every two holdings with the correlation of their daily returns, highest first."""
     if returns.shape[1] < 2:
-        return None
-    corr = returns.corr().to_numpy()
+        return []
+    corr = np.nan_to_num(returns.corr().to_numpy(), nan=-1.0)
     rows, cols = np.triu_indices(len(corr), k=1)
-    top = int(np.argmax(np.nan_to_num(corr[rows, cols], nan=-1.0)))
-    i, j = rows[top], cols[top]
-    return Pair(returns.columns[i], returns.columns[j], float(corr[i, j]))
+    order = np.argsort(-corr[rows, cols], kind="stable")
+    names = list(returns.columns)
+    return [Pair(names[rows[k]], names[cols[k]], float(corr[rows[k], cols[k]])) for k in order]
+
+
+def _past(prices: pd.DataFrame, weights: dict[str, float], mapping: dict[str, str]) -> list[PastPeriod]:
+    """The last 12 months, and all the history used when that is at least half a year longer. prices:
+    days when every holding has one. weights: by ISIN, adding up to 1."""
+    first, end = prices.index[0], prices.index[-1]
+    year_ago = end - pd.DateOffset(years=1)
+    starts = []
+    if first <= year_ago:
+        starts.append(("the last 12 months", prices.index[prices.index <= year_ago][-1]))
+    if not starts or (year_ago - first).days >= 182:
+        years = f"{(end - first).days / 365.25:.1f}".removesuffix(".0")
+        starts.append((f"the last {years} years", first))
+    out = []
+    for label, start in starts:
+        grew = prices.loc[end] / prices.loc[start] - 1
+        by_isin = {isin: float(grew[mapping[isin]]) for isin in weights}
+        total = sum(w * by_isin[isin] for isin, w in weights.items())
+        out.append(PastPeriod(label, str(start.date()), str(end.date()), by_isin, total))
+    return out
 
 
 def _analyse(
@@ -223,6 +265,7 @@ def _analyse(
     simulations: int,
     seed: int,
     risk_free: float,
+    prices: pd.DataFrame,
 ) -> PortfolioAnalysis:
     total = sum(weights.values())
     w = {k: v / total for k, v in weights.items()}
@@ -253,6 +296,7 @@ def _analyse(
     left_out = {e.isin for e in excluded}
     kept = {isin: x for isin, x in saved.items() if isin not in left_out}
     shares = metrics.risk_shares(returns, w)
+    analysed = {isin: x / total for isin, x in kept.items()}
     correlation = returns[cols].corr() if 2 <= len(cols) <= MAX_CORRELATION_ASSETS else None
     return PortfolioAnalysis(
         label=label,
@@ -272,10 +316,11 @@ def _analyse(
         fan=fan,
         correlation=correlation,
         warnings=warnings,
-        analysed={isin: x / total for isin, x in kept.items()},
+        analysed=analysed,
         # two ISINs can share a price column (an old and a new one): split its share by their weights
         risk_share={isin: shares[mapping[isin]] * x / weights[mapping[isin]] for isin, x in kept.items()},
-        most_alike=_most_alike(returns[cols]),
+        pairs=_pairs(returns[cols]),
+        past=_past(prices[cols], analysed, mapping),
     )
 
 
@@ -317,8 +362,10 @@ def analyse(
         usable.append((label, weights, w, ex, warn))
 
     cols = sorted(set().union(*(set(u[2]) for u in usable)))
-    aligned = closes[cols].ffill(limit=MAX_FILL_DAYS).dropna()
-    returns = aligned.pct_change().dropna()
+    # moves across a price gap of more than MAX_RETURN_GAP_DAYS are left out, for every measure
+    safe = gap_safe_returns(closes[cols], fill_days=MAX_FILL_DAYS)
+    returns = safe.returns
+    every_day = closes[cols].ffill(limit=MAX_FILL_DAYS).dropna()
     if len(returns) < 252:
         raise AnalysisError(
             f"Only {len(returns)} days where every holding has a price; need 252. "
@@ -327,7 +374,20 @@ def analyse(
 
     seed = new_seed() if seed is None else seed
     analysed = [
-        _analyse(label, returns, w, saved, mapping, ex, warn, horizon_months, simulations, seed, risk_free)
+        _analyse(
+            label,
+            returns,
+            w,
+            saved,
+            mapping,
+            ex,
+            warn,
+            horizon_months,
+            simulations,
+            seed,
+            risk_free,
+            every_day,
+        )
         for label, saved, w, ex, warn in usable
     ]
     return Report(
@@ -338,6 +398,7 @@ def analyse(
         history_start=str(returns.index.min().date()),
         history_end=str(returns.index.max().date()),
         risk_free=risk_free,
+        gap_days_left_out=safe.dropped_rows,
     )
 
 
